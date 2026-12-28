@@ -323,6 +323,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- A single trip runs on its own day only. Moving it to a new date (the next match) clears the old rota so a fresh one is built.
+alter table public.rota_slots add column if not exists slot_time text;
+
 create or replace function public.on_hub_trip() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
@@ -331,6 +333,12 @@ begin
   end if;
   if tg_op = 'UPDATE' and new.trip_date is distinct from old.trip_date then
     delete from rota_slots s using commute_groups g where s.group_id = g.id and g.hub_id = new.id;
+  end if;
+  -- New times apply from today on. Slots already past keep the times they ran at.
+  if tg_op = 'UPDATE' and (new.open_time is distinct from old.open_time or new.close_time is distinct from old.close_time) then
+    update rota_slots s set slot_time = case s.kind when 'drop' then old.open_time else old.close_time end
+      from commute_groups g
+     where s.group_id = g.id and g.hub_id = new.id and s.slot_time is null and s.week_start + s.day < current_date;
   end if;
   return new;
 end $$;
@@ -1433,8 +1441,13 @@ create or replace function public.admin_set_plus(p_user uuid, p_on boolean)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not is_platform_admin() then raise exception 'Only Scata admins can do that'; end if;
-  update profiles set plus = p_on where id = p_user;
-  if not found then raise exception 'That person hasn’t finished signing up yet'; end if;
+  update profiles set plus = p_on where id = p_user and plus is distinct from p_on;
+  if not found then
+    if not exists (select 1 from profiles where id = p_user) then raise exception 'That person hasn’t finished signing up yet'; end if;
+    return;
+  end if;
+  perform notify(p_user, 'school', case when p_on then 'Scata turned on Scata Plus for you: live tracking and chat are now in your menu.'
+                                    else 'Scata Plus has been turned off on your account. Everything in the free version still works.' end);
 end $$;
 
 create or replace function public.admin_set_admin(p_user uuid, p_on boolean)

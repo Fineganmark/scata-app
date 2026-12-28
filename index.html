@@ -88,7 +88,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .logo span:nth-child(5) { text-shadow: 3px 3px 0 var(--green); }
 .logo-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .tagline { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
-.plus-bolt { color: var(--amber); margin-left: 6px; font-size: 26px; }
+.plus-badge { display: inline-grid; place-items: center; width: 1.1em; height: 1.1em; margin-left: 6px; border-radius: 50%; background: var(--amber); color: #fff; font-weight: 800; line-height: 1; text-shadow: none; }
 
 .screen { flex: 1; display: flex; flex-direction: column; gap: 16px; padding-block: 8px 24px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .hello { text-align: center; display: grid; gap: 2px; padding-top: 6px; }
@@ -216,7 +216,7 @@ h3 { font-size: 17px; margin: 0; font-weight: 700; text-wrap: balance; }
 .chat-input { display: flex; gap: 8px; }
 .chat-input input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--bg); }
 
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 30; font-weight: 600; font-size: 14px; max-width: calc(100% - 32px); }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(16px + env(safe-area-inset-top, 0px)); box-shadow: 0 6px 20px rgba(0,0,0,.25); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 10px; z-index: 30; font-weight: 600; font-size: 14px; max-width: calc(100% - 32px); }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; font-size: 13px; color: var(--ink-2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 .chart text { fill: var(--ink-3); font-size: 11px; font-family: var(--font-body); }
@@ -329,10 +329,15 @@ function savings(mode, groupSize, trips) {
   const hoursFreed = trips * (1 - shareOfDriving) * MINS_PER_TRIP / 60;
   return { eur: Math.round(km * EUR_PER_KM), co2: Math.round(km * CO2_PER_KM), hrs: Math.round(hoursFreed) };
 }
+// What a family's trips cost driving alone: the comparison when there's no one to share with yet.
+function soloCost(trips) { const km = trips * ROUND_KM; return { eur: Math.round(km * EUR_PER_KM), co2: Math.round(km * CO2_PER_KM), hrs: Math.round(trips * MINS_PER_TRIP / 60) }; }
 function footprint(band) {
   const mid = { '0-100': 60, '100-200': 150, '200-400': 300, '400-800': 600, '800+': 900 }[band] || 150;
-  const trips = Math.round(mid * 0.65 * 2 * 20 / 100) * 100;
-  return { trips, co2: Math.round(trips * 0.5 / 100) * 100 };
+  // 55% of primary pupils travel to school by car (CSO, Census 2022). Two car trips a day (there and back),
+  // 20 school days a month, about 3 km a trip at 0.17 kg CO2 per km.
+  const kids = Math.round(mid * 0.55);
+  const trips = Math.round(kids * 2 * 20 / 100) * 100;
+  return { kids, trips, co2: Math.round(trips * 3 * CO2_PER_KM / 100) * 100 };
 }
 const GM_MODE = { walk: 'walking', bike: 'bicycling', car: 'driving', bus: 'transit' };
 const schoolPlace = (s) => `${s.school.name}, ${s.school.eircode}, Ireland`;
@@ -343,15 +348,18 @@ const fmt = (n) => n.toLocaleString('en-IE');
 
 /* ---------- bits ---------- */
 function Logo({ size = 'sm', plus }) {
-  return html`<div class=${'logo ' + size} aria-label="Scata">${'SCATA'.split('').map(c => html`<span>${c}</span>`)}${plus ? html`<span class="plus-bolt" aria-label="Plus" style="text-shadow:none">⚡</span>` : ''}</div>`;
+  return html`<div class=${'logo ' + size} aria-label="Scata">${'SCATA'.split('').map(c => html`<span>${c}</span>`)}${plus ? html`<span class="plus-badge" aria-label="Plus">+</span>` : ''}</div>`;
 }
 function Avatar({ name, size = '' }) {
   return html`<div class=${'avatar ' + size} style=${'background:' + colorFor(name)} aria-hidden="true">${initials(name)}</div>`;
 }
 function Field({ id, label, value, onInput, type = 'text', hint, err, ...rest }) {
+  const [show, setShow] = useState(false);
+  const pw = type === 'password';
   return html`<div class="field">
     <label for=${id}>${label}</label>
-    <input id=${id} type=${type} value=${value} onInput=${e => onInput(e.target.value)} ...${rest} />
+    <input id=${id} type=${pw && show ? 'text' : type} value=${value} onInput=${e => onInput(e.target.value)} ...${rest} style=${pw ? 'padding-right:48px' : ''} />
+    ${pw ? html`<button type="button" class="iconbtn" aria-label=${show ? 'Hide password' : 'Show password'} onClick=${() => setShow(!show)} style="position:absolute;right:4px;top:4px">${I.eye}</button>` : ''}
     ${err ? html`<span class="err">${err}</span>` : hint ? html`<span class="hint">${hint}</span>` : ''}
   </div>`;
 }
@@ -465,7 +473,7 @@ async function computeRoute(gm, origin, destination, travel) {
   if (!r || !r.path || !r.path.length) throw new Error('no route');
   return { path: r.path.map(toLL), meters: r.distanceMeters || 0, mins: Math.round((r.durationMillis || 0) / 60000) };
 }
-function GoogleMap({ s, variant, mode, progress = 0, carPos, from, onInfo, onFail, label }) {
+function GoogleMap({ s, variant, mode, progress = 0, carPos, from, who, onInfo, onFail, label }) {
   const el = useRef(), map = useRef(), car = useRef(), path = useRef([]), extras = useRef([]);
   const travel = mode || s.commute.mode;
   const dest = schoolPlace(s);
@@ -498,12 +506,12 @@ function GoogleMap({ s, variant, mode, progress = 0, carPos, from, onInfo, onFai
         if (dead) return;
         path.current = r.path;
         add(new gm.Polyline({ map: map.current, path: r.path, strokeColor: '#2c5cf0', strokeWeight: 5, strokeOpacity: .9 }));
-        add(new gm.Marker({ map: map.current, position: r.path[0], title: from ? 'Start' : 'Home', label: { text: from ? '' : 'H', color: '#fff', fontWeight: '700' } }));
+        if (!from) add(new gm.Marker({ map: map.current, position: r.path[0], title: 'Home', label: { text: 'H', color: '#fff', fontWeight: '700' } }));
         add(new gm.Marker({ map: map.current, position: r.path[r.path.length - 1], title: s.school.name }));
         const bounds = new gm.LatLngBounds(); r.path.forEach(p => bounds.extend(p)); map.current.fitBounds(bounds, 30);
         onInfo && onInfo({ km: Math.round(r.meters / 100) / 10, mins: r.mins });
         if (variant === 'live') {
-          car.current = add(new gm.Marker({ map: map.current, position: carAt(), title: 'Car on the school run', icon: { path: gm.SymbolPath.CIRCLE, scale: 10, fillColor: '#ff5630', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 }, zIndex: 9 }));
+          car.current = add(new gm.Marker({ map: map.current, position: carAt(), title: who ? who + ' on the way' : 'On the way', ...(who ? { label: { text: who.trim().charAt(0).toUpperCase() || '?', color: '#fff', fontWeight: '800' } } : {}), icon: { path: gm.SymbolPath.CIRCLE, scale: 10, fillColor: '#ff5630', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 }, zIndex: 9 }));
         }
       }).catch(() => { if (!dead) onFail && onFail(); });
     }, () => onFail && onFail());
@@ -574,17 +582,29 @@ async function geocode(address) {
 }
 // What each kind of group is called around the app.
 const KINDS = {
-  school: { label: 'School', icon: () => I.school, place: 'school', run: 'school run', trip: 'school trip', people: 'parents', address: 'Eircode', start: 'School starts', end: 'School finishes', dropAt: 'Arrive at school by', pickAt: 'Collect from school at', timeHint: 'The time at the school gate, not the time you leave home.', legs: { drop: 'drop-off', pick: 'pick-up' }, days: [0, 1, 2, 3, 4], commute: false, open: '08:50', close: '14:40' },
-  sport: { label: 'Sports club', icon: () => I.ball, place: 'club', run: 'lifts', trip: 'lift', people: 'families', address: 'Venue: Eircode or address', start: 'Arrive at the venue by', end: 'Leave the venue at', dropAt: 'Arrive at the venue by', pickAt: 'Leave the venue at', timeHint: 'The time at the venue, not the time you leave home.', legs: { drop: 'lift there', pick: 'lift home' }, days: [5], commute: true, open: '09:30', close: '11:30' },
-  other: { label: 'Something else', icon: () => I.parent, place: 'group', run: 'trips', trip: 'trip', people: 'families', address: 'Eircode or address', start: 'Arrive by', end: 'Leave at', dropAt: 'Arrive by', pickAt: 'Collect at', timeHint: 'The time where the group meets, not the time you leave home.', legs: { drop: 'drop-off', pick: 'pick-up' }, days: [0, 1, 2, 3, 4], commute: true, open: '09:00', close: '15:00' },
+  school: { label: 'School', icon: () => I.school, place: 'school', run: 'school run', trip: 'school trip', people: 'parents', address: 'Eircode', start: 'School starts', end: 'School finishes', dropAt: 'Arrive at school by', pickAt: 'Collect from school at', timeHint: 'The time at the school gate, not the time you leave home.', gateHint: 'The time at the school gate.', legs: { drop: 'drop-off', pick: 'pick-up' }, days: [0, 1, 2, 3, 4], commute: false, open: '08:50', close: '14:40' },
+  sport: { label: 'Sports club', icon: () => I.ball, place: 'club', run: 'lifts', trip: 'lift', people: 'families', address: 'Venue: Eircode or address', start: 'Arrive at the venue by', end: 'Leave the venue at', dropAt: 'Arrive at the venue by', pickAt: 'Leave the venue at', timeHint: 'The time at the venue, not the time you leave home.', gateHint: 'The time at the venue.', legs: { drop: 'lift there', pick: 'lift home' }, days: [5], commute: true, open: '09:30', close: '11:30' },
+  other: { label: 'Something else', icon: () => I.parent, place: 'group', run: 'trips', trip: 'trip', people: 'families', address: 'Eircode or address', start: 'Arrive by', end: 'Leave at', dropAt: 'Arrive by', pickAt: 'Collect at', timeHint: 'The time where the group meets, not the time you leave home.', gateHint: 'The time where the group meets.', legs: { drop: 'drop-off', pick: 'pick-up' }, days: [0, 1, 2, 3, 4], commute: true, open: '09:00', close: '15:00' },
 };
 const kindOf = (h) => KINDS[(h && h.kind) || 'school'] || KINDS.school;
 // Shape the map helpers expect.
 const mapState = (a) => ({ school: a.hub ? { name: a.hub.name, eircode: a.hub.address } : { name: '', eircode: '' }, commute: { home: (a.commute && a.commute.home) || '', mode: (a.commute && a.commute.mode) || 'car' } });
 // A join code from an invite link. Kept in localStorage too, because the sign-up confirmation email
 // often opens the app in a new tab or another browser window, where sessionStorage is empty.
-const initialCode = (() => { try { const u = new URLSearchParams(location.search); const c = u.get('join') || u.get('school'); if (c) { sessionStorage.setItem('scata-code', c); localStorage.setItem('scata-code', c); } return c || sessionStorage.getItem('scata-code') || localStorage.getItem('scata-code') || ''; } catch (e) { return ''; } })();
-const clearCode = () => { try { sessionStorage.removeItem('scata-code'); localStorage.removeItem('scata-code'); } catch (e) {} };
+// It expires after 3 days and is cleared on sign-out, so a shared browser doesn't keep sending people to Join.
+const CODE_TTL = 3 * 864e5;
+let initialCode = (() => { try {
+  const u = new URLSearchParams(location.search); const c = u.get('join') || u.get('school');
+  if (c) { sessionStorage.setItem('scata-code', c); localStorage.setItem('scata-code', JSON.stringify({ c, t: Date.now() })); }
+  if (c) return c;
+  const ss = sessionStorage.getItem('scata-code'); if (ss) return ss;
+  const raw = localStorage.getItem('scata-code'); if (!raw) return '';
+  let v; try { v = JSON.parse(raw); } catch (e) { v = null; }
+  if (v && v.c && Date.now() - v.t < CODE_TTL) return v.c;
+  localStorage.removeItem('scata-code'); return '';
+} catch (e) { return ''; } })();
+const clearCode = () => { initialCode = ''; try { sessionStorage.removeItem('scata-code'); localStorage.removeItem('scata-code'); const u = new URL(location.href); if (u.searchParams.has('join') || u.searchParams.has('school')) { u.searchParams.delete('join'); u.searchParams.delete('school'); history.replaceState(null, '', u.pathname + (u.search || '') + u.hash); } } catch (e) {} };
+const signOut = async () => { clearCode(); await sb.auth.signOut(); };
 // A friend link also names the commute to ask to join, once this family has set up its trips.
 const COMMUTE_KEY = 'scata-commute';
 (() => { try { const c = new URLSearchParams(location.search).get('commute'); if (c && /^[0-9a-f-]{36}$/i.test(c)) localStorage.setItem(COMMUTE_KEY, c); } catch (e) {} })();
@@ -639,6 +659,8 @@ function App() {
   const say = (msg) => { setToast(msg); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 3200); };
   const go = (r) => { setRoute(r); setDrawer(false); try { window.scrollTo(0, 0); } catch (e) {} };
   const uid = session && session.user.id;
+  const [splash, setSplash] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 900); return () => clearTimeout(t); }, []);
 
   useEffect(() => {
     if (!sb) return;
@@ -663,7 +685,7 @@ function App() {
       const profile = await q(sb.from('profiles').select('*').eq('id', uid).maybeSingle());
       if (!profile) { setD({ loaded: true, profile: null }); if (opts.initial) setRoute(route === 'newPassword' ? 'newPassword' : 'name'); return; }
       const [hubs, notifications, children, requests] = await Promise.all([rpc('my_hubs'), q(sb.from('notifications').select('*').order('created_at', { ascending: false }).limit(50)), q(sb.from('children').select('*').order('created_at')), rpc('my_join_requests')]);
-      const want = opts.hub || d.hub && d.hub.id || savedHub();
+      const want = opts.hub || savedHub() || d.hub && d.hub.id;
       const hub = hubs.find(h => h.id === want) || hubs[0] || null;
       if (hub) saveHub(hub.id);
       let extra = { commute: null, groups: [], gid: null, people: {} };
@@ -707,6 +729,7 @@ function App() {
   };
 
   if (!sb) return html`<div class="phone"><main class="screen" style="padding-top:28px"><div class="logo-wrap"><${Logo} size="lg" /></div><div class="card note"><h3>Scata isn’t connected to its database yet</h3><p style="margin:0">The site needs its Supabase address and public key in config.js.</p></div></main></div>`;
+  if (splash) return html`<div class="phone"><main class="screen splash" style="padding-top:22vh;text-align:center"><img src="icons/icon-192.png" alt="" width="120" height="120" style="border-radius:28px;margin:0 auto" /><div class="logo-wrap" style="margin-top:18px"><${Logo} size="lg" /></div><p class="muted center">Share the school run</p></main></div>`;
   if (session === undefined || (session && !d.loaded)) return html`<div class="phone"><main class="screen" style="padding-top:40px"><div class="logo-wrap"><${Logo} size="lg" /></div><p class="center muted">Loading…</p></main></div>`;
 
   const screens = {
@@ -765,7 +788,7 @@ function Drawer({ a, meName, close }) {
     ${hubs.length > 1 ? html`<div class="field" style="padding:0 6px"><label for="hub-pick">Group</label><select id="hub-pick" class="hubpick" onChange=${e => a.switchHub(e.target.value)}>${hubs.map(h => html`<option value=${h.id} selected=${a.hub && h.id === a.hub.id}>${h.name}</option>`)}</select></div>` : ''}
     ${items.map(([r, label, ico]) => html`<button class=${'navi' + (a.route === r ? ' on' : '')} onClick=${() => a.go(r)}>${ico}${label}</button>`)}
     <hr/>
-    <button class="navi" onClick=${async () => { close(); await sb.auth.signOut(); a.go('login'); }}>${I.out}Sign out</button>
+    <button class="navi" onClick=${async () => { close(); await signOut(); a.go('login'); }}>${I.out}Sign out</button>
   </nav>`;
 }
 
@@ -887,12 +910,12 @@ function NameInfo({ a }) {
       <p class="small muted" style="margin:0">Families you share trips with see your first name. Group admins see your full name and email.</p>
     </form>
     <div class="action"><button class="btn" type="submit" form="name-form" disabled=${a.busy}>Continue</button></div>
-    <button class="link u center" onClick=${() => sb.auth.signOut()}>Sign out</button>
+    <button class="link u center" onClick=${signOut}>Sign out</button>
   </main>`;
 }
 
 function Start({ a }) {
-  const [pick, setPick] = useState(initialCode ? 'join' : '');
+  const pick = initialCode ? 'join' : '';
   // Came from an invite link: skip the choice and go straight to joining, with the code filled in.
   useEffect(() => { if (!initialCode) return; if ((a.hubs || []).some(h => h.code === initialCode)) clearCode(); else a.go('joinHub'); }, []);
   const first = !(a.hubs || []).length;
@@ -901,12 +924,11 @@ function Start({ a }) {
     <div class="hello"><h1>${first ? `Hi, ${a.profile.first_name}!` : 'Add a group'}</h1><p style="font-style:normal">Scata groups are for anywhere families travel to together: a school, a sports club, or a few neighbours.</p></div>
     <${JoinRequests} a=${a} />
     <div class="who-card">
-      <button class=${pick === 'join' ? 'on' : ''} aria-pressed=${pick === 'join'} onClick=${() => setPick('join')}>${I.mail}I have a code or invite</button>
-      <button class=${pick === 'new' ? 'on' : ''} aria-pressed=${pick === 'new'} onClick=${() => setPick('new')}>${I.plus}Set up a new group</button>
+      <button class=${pick === 'join' ? 'on' : ''} aria-pressed=${pick === 'join'} onClick=${() => a.go('joinHub')}>${I.mail}I have a code or invite</button>
+      <button class=${pick === 'new' ? 'on' : ''} aria-pressed=${pick === 'new'} onClick=${() => a.go('newHub')}>${I.plus}Set up a new group</button>
     </div>
-    <p class="small muted center" style="margin:0">${pick === 'new' ? 'Schools, clubs and parents can all set up a group, then invite families to join.' : pick === 'join' ? 'Your school, club or another parent will have sent you a code or link.' : ''}</p>
-    <${Action} disabled=${!pick} onClick=${() => a.go(pick === 'new' ? 'newHub' : 'joinHub')}>Let’s Go!<//>
-    ${first ? html`<button class="link u center" onClick=${() => sb.auth.signOut()}>Sign out</button>` : ''}
+    <p class="small muted center" style="margin:0">Have a code? Your school, club or another parent sent it to you. Setting up? Schools, clubs and parents can all set up a group, then invite families.</p>
+    ${first ? html`<button class="link u center" onClick=${signOut}>Sign out</button>` : ''}
   </main>`;
 }
 
@@ -934,6 +956,7 @@ function JoinHub({ a }) {
   return html`<main class="screen" style="padding-top:20px">
     <${BackBar} a=${a} to="start" />
     <h2 class="title center">Join a group</h2>
+    ${initialCode ? html`<p class="small muted center" style="margin:0">This code came from a link you opened on this device. <button class="link u" onClick=${() => { clearCode(); setCode(''); a.go((a.hubs || []).length ? 'profile' : 'start'); }}>Not now, forget it</button></p>` : ''}
     <form class="form" onSubmit=${submit} id="join-form">
       <${Field} id="jn-code" label="Group code" value=${code} onInput=${v => { setCode(v); setErr(''); }} hint="From your invite, e.g. sca123456" err=${err} autocomplete="off" />
     </form>
@@ -981,10 +1004,10 @@ function NewHub({ a }) {
         <${TimeSelect} id="hb-open" label=${k.start} value=${f.open} onInput=${set('open')} />
         <${TimeSelect} id="hb-close" label=${k.end} value=${f.close} onInput=${set('close')} />
       </div>
-      <p class="small muted" style="margin:0">${k.timeHint} Everyone in the group uses these times.</p>
+      <p class="small muted" style="margin:0">${k.gateHint} Everyone in the group uses these times.</p>
       <${JoinPolicy} value=${f.join_policy} onChange=${set('join_policy')} />
       ${kind === 'school' ? '' : html`<label class="check" for="hb-commute"><input id="hb-commute" type="checkbox" checked=${f.commute} onChange=${e => setF({ ...f, commute: e.target.checked })} />I’ll be sharing ${k.run} here with my own children too</label>`}
-      <p class="small muted" style="margin:0">You’ll manage this group: invite ${k.people} and see who has joined.</p>
+      <p class="small muted" style="margin:0">You’ll be this group’s admin: you invite ${k.people}, approve who joins and see who has joined.</p>
     </form>
     <div class="action"><button class="btn" type="submit" form="hub-form" disabled=${a.busy}>${a.busy ? 'Setting up…' : 'Set up group'}</button></div>
   </main>`;
@@ -1007,14 +1030,17 @@ function HubOverview({ a }) {
       <div class="row"><span style="width:22px;color:var(--ink-2)">${I.cal}</span><span>${days} · ${k.start.toLowerCase()} ${hhmm(h.open_time)}, ${k.end.toLowerCase()} ${hhmm(h.close_time)}</span></div>
     </div>
     <${SmartMap} s=${ms} variant="catchment" label=${`Map of the area within 1 and 3 km of ${h.name}`} />
-    ${tripPast(h) ? html`<div class="card note"><p style="margin:0">This trip has happened. To use the group for the next one, open <b>Families</b> in the menu, go to the <b>Group</b> tab and tap <b>Edit details</b> to change the date.</p></div>` : ''}
-    ${h.kind === 'sport' && !h.trip_date ? html`<div class="card note"><p style="margin:0">Add the date of the trip so families can share lifts to it: open <b>Families</b> in the menu, go to the <b>Group</b> tab and tap <b>Edit details</b>.</p></div>` : ''}
-    ${fp ? html`<div class="card flat row" style="display:flex"><span style="width:26px;flex:none">${I.info}</span><span>On average the school commute for a school of ${h.size} students produces:</span></div>
+    <p class="small muted" style="margin:0"><span style="color:#00a76f;font-weight:800">●</span> Green circle: within 1 km, an easy walk. <span style="color:#ffab00;font-weight:800">●</span> Amber circle: within 3 km, an easy cycle or a short shared drive.</p>
+    ${tripPast(h) ? html`<div class="card note"><p style="margin:0">This trip has happened. Set the next date to use the group again.</p></div>` : ''}
+    ${h.kind === 'sport' && h.role === 'admin' ? html`<div><button class="btn sm ghost" onClick=${() => { openHubEdit = true; a.go('hubProfile'); }}>${I.cal}${h.trip_date ? 'Change the trip date' : 'Add the trip date'}</button></div>` : ''}
+    
+    ${fp ? html`<div class="card flat row" style="display:flex"><span style="width:26px;flex:none">${I.info}</span><span>For a school of ${h.size} students, the school run each month is about:</span></div>
     <div class="card"><div class="stats">
       <div>${I.car}<span class="big" style="font-size:18px">${fmt(fp.trips)}</span><span class="lbl">car trips per month</span></div>
-      <div>${I.co2}<span class="big" style="font-size:18px">${fmt(fp.co2)} kg</span><span class="lbl">of carbon</span></div>
-      <div>${I.jam}<span class="big" style="font-size:18px">Gate</span><span class="lbl">congestion</span></div>
-    </div></div>` : html`<div class="card note"><p style="margin:0">${h.join_policy === 'invite' ? html`This group is invite only. Invite families by email; they can find each other nearby and share the ${k.run}.` : h.join_policy === 'open' ? html`Share the group code <b>${h.code}</b> or your invite link. Anyone with it joins straight away; then they can find each other nearby and share the ${k.run}.` : html`Share the group code <b>${h.code}</b> or your invite link. You approve each family who asks to join; then they can find each other nearby and share the ${k.run}.`}</p></div>`}
+      <div>${I.co2}<span class="big" style="font-size:18px">${fmt(fp.co2)} kg</span><span class="lbl">of CO₂ a month</span></div>
+      <div>${I.jam}<span class="big" style="font-size:18px">${fmt(fp.kids)}</span><span class="lbl">children driven each day</span></div>
+    </div>
+    <p class="demo-note" style="margin:0">Estimates. 55% of primary pupils travel to school by car (<a href="https://www.cso.ie/en/releasesandpublications/ep/p-cpp7/censusofpopulation2022profile7-employmentoccupationsandcommuting/traveltoschoolcollegeandchildcare" target="_blank" rel="noopener">CSO, Census 2022</a>). Two car trips a day over 20 school days a month, about 3 km a trip at 0.17 kg CO₂ per km.</p></div>` : html`<div class="card note"><p style="margin:0">${h.join_policy === 'invite' ? html`This group is invite only. Invite families by email; they can find each other nearby and share the ${k.run}.` : h.join_policy === 'open' ? html`Share the group code <b>${h.code}</b> or your invite link. Anyone with it joins straight away; then they can find each other nearby and share the ${k.run}.` : html`Share the group code <b>${h.code}</b> or your invite link. You approve each family who asks to join; then they can find each other nearby and share the ${k.run}.`}</p></div>`}
     ${!a.commuting && h.kind !== 'school' ? html`<div class="card flat" style="gap:10px"><span><b>Is your own family travelling too?</b> This is optional. You can also share the ${k.run} with other ${k.people}, as a parent, from this same account.</span><div><button class="btn sm ghost" disabled=${a.busy} onClick=${async () => { await a.run(() => rpc('join_hub', { p_code: h.code }), 'Now set up your own family’s trips'); await a.reload(); a.go('setup'); }}>Set up my own family’s trips</button></div></div>` : ''}
     <${Action} onClick=${() => a.go('invite')}>Invite ${k.people}<//>
   </main>`;
@@ -1084,10 +1110,13 @@ function ProfileHero({ name, line1, line2, tabs }) {
   </div>`;
 }
 
+// Set before going to the group screen to open its details for editing straight away.
+let openHubEdit = false;
 function HubProfile({ a }) {
   const k = a.kind;
-  const [tab, setTab] = useState('people');
-  const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState(openHubEdit ? 'profile' : 'people');
+  const [editing, setEditing] = useState(openHubEdit);
+  useEffect(() => { openHubEdit = false; }, []);
   const name = `${a.profile.first_name} ${a.profile.last_name}`;
   const People = k.people[0].toUpperCase() + k.people.slice(1);
   const tabs = html`<div class="tabs">${[['profile', I.idcard, 'Group'], ['people', I.heart, People], ['commutes', I.car, 'Commutes']].map(([t, ico, l]) => html`<button class=${'tab' + (tab === t ? ' on' : '')} onClick=${() => setTab(t)}>${ico}${l}</button>`)}</div>`;
@@ -1097,15 +1126,12 @@ function HubProfile({ a }) {
     await a.reload({ land: true });
   };
   return html`<main class="screen">
-    <div><h2 class="title">${a.hub.name}</h2><div class="crumbs"><b>Dashboard</b>•<span>${tab === 'people' ? People : tab === 'commutes' ? 'Commutes' : 'Group'}</span></div></div>
+    <div><h2 class="title">${a.hub.name}</h2></div>
     <${ProfileHero} name=${name} line1=${a.hub.name} line2=${`${k.label} · admin`} tabs=${tabs} />
     ${tab === 'profile' ? (editing ? html`<${HubEdit} a=${a} done=${() => setEditing(false)} />` : html`<div class="card">
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn green sm" onClick=${() => setEditing(true)}>Edit details</button><button class="btn sm ghost" onClick=${() => a.go('invite')}>Invite ${k.people}</button><button class="btn danger sm" disabled=${a.busy} onClick=${close}>Close this group</button></div>
       ${[[k.address, a.hub.address], ...(a.hub.size ? [['Students', a.hub.size]] : []), isTrip(a.hub) ? ['Date', tripWhen(a.hub)] : ['Days', a.hub.days.map(i => DAYS[i].slice(0, 3)).join(', ')], [k.start, hhmm(a.hub.open_time)], [k.end, hhmm(a.hub.close_time)], ['Who can join', policyOf(a.hub).short], ['Group code', a.hub.code], ['Your email', a.session.user.email]].map(([x, v]) => html`<div class="row between" style="display:flex"><span class="muted">${x}</span><b style="overflow-wrap:anywhere;text-align:right">${v}</b></div>`)}
-      <div><button class="btn green" onClick=${() => setEditing(true)}>Edit details</button></div>
-    </div>
-    <div class="card danger-zone">
-      <div><h3>Close this group</h3><p class="muted small" style="margin:4px 0 0">Removes the group for everyone, with its commutes, rotas and chats.</p></div>
-      <div><button class="btn danger sm" disabled=${a.busy} onClick=${close}>Close this group</button></div>
+      <p class="muted small" style="margin:0">Closing the group removes it for everyone, with its commutes, rotas and chats.</p>
     </div>`) : tab === 'people' ? html`<div class="card">
       <div><h3>${People}</h3><p class="muted small" style="margin:4px 0 0">${Number(a.hub.requests) ? html`<b>${a.hub.requests} waiting for you to approve them.</b> ` : ''}Who has joined, who has asked to join, and emails you’ve invited. Tap someone to manage them.</p></div>
       <div><button class="btn green" onClick=${() => a.go('invite')}>${I.plus}Invite ${k.people}</button></div>
@@ -1146,7 +1172,7 @@ function HubEdit({ a, done }) {
       ${tried && !f.days.length ? html`<span class="err">Pick at least one day</span>` : ''}
     </div>`}
     <div class="grid2"><${TimeSelect} id="he-open" label=${k.start} value=${f.open} onInput=${set('open')} /><${TimeSelect} id="he-close" label=${k.end} value=${f.close} onInput=${set('close')} /></div>
-    <p class="small muted" style="margin:0">${k.timeHint} Changing them changes them for everyone in the group.</p>
+    <p class="small muted" style="margin:0">${k.gateHint} New times apply to everyone from today on. Past trips keep their times.</p>
     <${JoinPolicy} value=${f.join_policy} onChange=${set('join_policy')} />
     <div class="row"><button class="btn sm" type="submit" disabled=${a.busy}>Save</button><button class="btn ghost sm" type="button" onClick=${done}>Cancel</button></div>
   </form>`;
@@ -1254,7 +1280,7 @@ function Reports({ a }) {
   const modes = [['car', 'Car', 'var(--green)'], ['bike', 'Bike', 'var(--amber)'], ['bus', 'Public', 'var(--blue)'], ['walk', 'Walk', 'var(--red)']];
   const anyTrips = Number(st.commutes) > 0;
   return html`<main class="screen">
-    <div><h2 class="title">Reports</h2><div class="crumbs"><b>${a.hub.name}</b>•<span>Reports</span></div></div>
+    <div><h2 class="title">Reports</h2></div>
     <div class="card"><div class="stats">
       <div>${I.parent}<span class="big">${st.members}</span><span class="lbl">people joined</span></div>
       <div>${I.route}<span class="big">${st.commutes}</span><span class="lbl">commutes set up</span></div>
@@ -1291,7 +1317,7 @@ function AdminPanel({ a }) {
   useEffect(() => { loadAll(); }, []);
   const tabs = [['overview', I.chart, 'Overview'], ['people', I.user, 'People'], ['groups', I.school, 'Groups']];
   return html`<main class="screen">
-    <div><h2 class="title">Scata admin</h2><div class="crumbs"><b>Admin</b>•<span>${tabs.find(t => t[0] === tab)[2]}</span></div></div>
+    <div><h2 class="title">Scata admin</h2></div>
     <div class="tabs">${tabs.map(([t, ico, l]) => html`<button class=${'tab' + (tab === t ? ' on' : '')} onClick=${() => setTab(t)}>${ico}${l}</button>`)}</div>
     ${tab === 'overview' ? html`<${AdminOverview} s=${stats} go=${setTab} />` : tab === 'people' ? html`<${AdminUsers} a=${a} users=${users} reload=${loadAll} />` : html`<${AdminHubs} a=${a} hubs=${hubs} reload=${loadAll} />`}
     <button class="btn ghost" onClick=${loadAll}>${'Refresh'}</button>
@@ -1305,9 +1331,9 @@ function AdminOverview({ s, go }) {
     <div class="card"><h3>Accounts</h3><div class="stats">${tile(s.accounts, 'accounts')}${tile(s.new_week, 'new this week')}${tile(s.plus, 'on Scata Plus')}</div>
       ${Number(s.unconfirmed) || Number(s.no_name) ? html`<p class="small muted" style="margin:0">${s.unconfirmed} haven’t confirmed their email · ${s.no_name} haven’t added their name yet</p>` : ''}
       <div><button class="btn green sm" onClick=${() => go('people')}>See everyone</button></div></div>
-    <div class="card"><h3>Groups</h3><div class="stats">${tile(s.schools, 'schools')}${tile(s.clubs, 'clubs')}${tile(s.others, 'other groups')}</div>
+    <div class="card"><h3>Groups</h3><div class="stats">${tile(s.hubs, 'groups in all')}${tile(s.schools, 'schools')}${tile(s.clubs, 'clubs')}${tile(s.others, 'other')}</div>
       <div><button class="btn green sm" onClick=${() => go('groups')}>See all groups</button></div></div>
-    <div class="card"><h3>Activity</h3><div class="stats">${tile(s.commutes, 'commutes set up')}${tile(s.groups, 'sharing groups')}${tile(s.messages, 'chat messages')}</div></div>`;
+    <div class="card"><h3>Activity</h3><div class="stats">${tile(s.commutes, 'families with trips set up')}${tile(s.groups, 'commutes')}${tile(s.messages, 'chat messages')}</div></div>`;
 }
 
 function AdminUsers({ a, users, reload }) {
@@ -1374,6 +1400,10 @@ function Hello({ a }) { return html`<div class="hello"><h1>Hi, ${a.profile.first
 
 function Setup({ a }) {
   const [c, setC] = useState({ ...a.commute, cant_drop: a.commute.cant_drop || [], cant_pick: a.commute.cant_pick || [] });
+  // New to this group? Start from how the family travels in their other groups.
+  useEffect(() => { if (a.commute.home) return;
+    q(sb.from('commutes').select('home, mode, seats').eq('parent_id', a.uid).neq('hub_id', a.hub.id).not('home', 'is', null).limit(1))
+      .then(r => { if (r && r[0]) setC(x => x.home ? x : { ...x, home: r[0].home, mode: r[0].mode || x.mode, seats: r[0].seats || x.seats }); }, () => {}); }, [a.hub.id]);
   const cant = (k, d) => (c['cant_' + k] || []).includes(d);
   const toggleCant = (k, d) => set('cant_' + k, cant(k, d) ? c['cant_' + k].filter(x => x !== d) : [...c['cant_' + k], d].sort());
   const [kid, setKid] = useState({ name: '', dob: '' });
@@ -1410,7 +1440,7 @@ function Setup({ a }) {
       </div>
       <div class="stack" style="gap:18px"><span class="center">Where do you leave from?</span>
         <${Field} id="su-home" label="Home Eircode or address" value=${c.home || ''} onInput=${v => set('home', v)} hint="Only used to find families near you. Other parents never see it." err=${tried && !c.home && 'Enter your Eircode or address'} />
-        <div class="card flat" style="gap:6px"><span>${a.kind.dropAt} <b>${legTime(a.hub, 'drop')}</b> · ${a.kind.pickAt.replace(/^./, x => x.toLowerCase())} <b>${legTime(a.hub, 'pick')}</b></span><span class="small muted">${a.hub.name} sets these times for everyone. ${a.kind.timeHint}</span></div>
+        <div class="card flat" style="gap:6px"><span>${a.kind.dropAt} <b>${legTime(a.hub, 'drop')}</b> · ${a.kind.pickAt.replace(/^./, x => x.toLowerCase())} <b>${legTime(a.hub, 'pick')}</b></span><span class="small muted">Set by ${a.hub.name} for everyone. ${a.kind.gateHint}</span></div>
       </div>
       ${isTrip(a.hub) ? '' : html`<div class="stack" style="gap:10px"><span class="center">Any trips you can’t do?</span>
         <div class="cantgrid" style=${`grid-template-columns:auto repeat(${a.hub.days.length},1fr)`}>
@@ -1443,9 +1473,9 @@ function Match({ a }) {
     <div class="map-wrap"><${SmartMap} s=${ms} variant="trip" mode=${mode} onInfo=${setInfo} />${info ? html`<div class="km">${info.km}<small>km</small></div>` : ''}</div>
     <div class="card tint center" style="gap:14px">
       <p style="margin:0;font-size:16px">${nearby === null ? 'Looking for families near you…' : close.length ? html`There ${close.length === 1 ? 'is' : 'are'} <b>${close.length}</b> ${close.length === 1 ? 'family' : 'families'} (${kids} ${kids === 1 ? 'child' : 'children'}) within 5 km going to ${a.hub.name}.` : `No other families in ${a.hub.name} have set up their trips yet. You can still set yours up now, and we’ll show them here as they join.`}</p>
-      <p style="margin:0"><b>${MODE_NAME[mode]}</b> together could save you up to</p>
+      <p style="margin:0">${close.length ? html`<b>${MODE_NAME[mode]}</b> together could save you up to` : html`No families near you yet. Doing the ${a.kind.run} on your own costs you about`}</p>
       <div class="choice">${['walk', 'bike', 'car', 'bus'].map(m => html`<button class=${'mode' + (mode === m ? ' on' : '')} aria-pressed=${mode === m} aria-label=${MODE_NAME[m]} onClick=${() => setMode(m)}>${MODE_ICON[m]}</button>`)}</div>
-      <${Stats} s=${sv} labels=${[perTrips(a.hub), 'CO₂ ' + perTrips(a.hub), perTrips(a.hub)]} />
+      <${Stats} s=${close.length ? sv : soloCost(tripCount(a.hub))} labels=${[perTrips(a.hub), 'CO₂ ' + perTrips(a.hub), perTrips(a.hub)]} />
       <p class="demo-note" style="margin:0">${estimateNote(a.hub)}</p>
     </div>
     <div class="action"><button class="btn" disabled=${a.busy} onClick=${async () => { if (mode !== a.commute.mode) await a.run(() => a.updateCommute({ mode })); await a.reload(); a.go(a.commute.accepted_terms ? 'manage' : 'terms'); }}>Let’s Go!</button></div>
@@ -1536,7 +1566,7 @@ function CommuteCard({ a, g }) {
     <div class="small">${g.mode === 'car'
       ? html`<b>${sp.families} of ${MAX_FAMILIES}</b> families · <b>${sp.kids} of ${sp.places}</b> seats for children${sp.spare ? ` · ${plural(sp.spare, 'seat', 'seats')} free` : ''}`
       : html`<b>${sp.kids} of ${MAX_WALKERS}</b> children${sp.kids > PER_ADULT ? ' · two adults on each trip' : ''}${sp.spare ? ` · room for ${sp.spare} more` : ''}`}</div>
-    ${g.mode === 'car' ? html`<p class="small muted" style="margin:0">Everyone drives in turn, so every car must fit all the children. The group is full when the smallest car is, or at 4 families.</p>` : ''}
+    ${g.mode === 'car' ? html`<p class="small muted" style="margin:0">Everyone takes a turn driving, so every car must fit all the children. The commute is full when the smallest car is full, or at 4 families.</p>` : ''}
     <div class="stack" style="gap:8px">${people.map(p => html`<div class="row" style="gap:10px">
       <${Avatar} name=${p.first_name + ' ' + p.last_name} size="sm" />
       <div class="grow" style="min-width:0"><b>${p.parent_id === a.uid ? 'You' : p.first_name + ' ' + p.last_name}</b><div class="small muted">${plural(Math.max(1, Number(p.kids || 0)), 'child', 'children')}${why(p)}</div></div>
@@ -1680,11 +1710,18 @@ function useRota(a, offset) {
 
 function SwapRequests({ a, onDone }) {
   const [reqs, setReqs] = useState([]);
-  const load = () => q(sb.from('swap_requests').select('*').eq('status', 'pending').eq('responder', a.uid)).then(setReqs, () => {});
+  const [slotsById, setSlotsById] = useState({});
+  const load = () => q(sb.from('swap_requests').select('*').eq('status', 'pending').eq('responder', a.uid)).then(async rs => {
+    setReqs(rs);
+    const ids = rs.flatMap(r => [r.give_slot, r.take_slot]);
+    if (!ids.length) return;
+    try { const sl = await q(sb.from('rota_slots').select('*').in('id', ids)); setSlotsById(Object.fromEntries(sl.map(x => [x.id, x]))); } catch (e) {}
+  }, () => {});
+  const slotText = (x) => { if (!x) return ''; const dt = new Date(x.week_start + 'T12:00:00'); dt.setDate(dt.getDate() + x.day); return `${DAYS[x.day].slice(0, 3)} ${dt.getDate()} ${dt.toLocaleDateString('en-IE', { month: 'short' })} ${legName(a.hub, x.kind)}`; };
   useEffect(() => { load(); }, [a.notifications && a.notifications.length]);
   const name = (id) => { for (const g of Object.values(a.people || {})) { const p = g.find(x => x.parent_id === id); if (p) return p.first_name; } return 'A parent'; };
   return html`${reqs.map(r => html`<div class="card" style="background:var(--surface)">
-    <span><b>${name(r.requester)}</b> asked to swap a slot with you. Check the notification for the details.</span>
+    <span><b>${name(r.requester)}</b> asked to swap. ${slotsById[r.give_slot] && slotsById[r.take_slot] ? html`You’d take their <b>${slotText(slotsById[r.give_slot])}</b>, and they’d take your <b>${slotText(slotsById[r.take_slot])}</b>.` : 'Agree to trade the two slots, or decline to keep the rota as it is.'}</span>
     <div class="row" style="gap:8px"><button class="btn green" disabled=${a.busy} onClick=${async () => { await a.run(() => rpc('respond_swap', { p_swap: r.id, p_accept: true }), 'Swap agreed'); load(); onDone(); }}>Agree</button><button class="btn sm ghost" disabled=${a.busy} onClick=${async () => { await a.run(() => rpc('respond_swap', { p_swap: r.id, p_accept: false }), 'Swap declined'); load(); onDone(); }}>Can’t do it</button></div>
   </div>`)}`;
 }
@@ -1725,7 +1762,7 @@ function Calendar({ a }) {
     <${SwapRequests} a=${a} onDone=${load} />
     ${soon.length ? html`<div class="card" style="background:var(--amber-soft);border-color:transparent"><span><b>Not confirmed yet:</b> ${soon.map(x => `${who(x.parent_id) === 'You' ? 'your' : who(x.parent_id) + '’s'} ${slotLabel(x, a.hub)}`).join(', ')}. ${soon.some(x => x.parent_id === a.uid) ? 'Tap Confirm below so everyone knows it’s covered.' : 'Tap Request update to remind them.'}</span></div>` : ''}
     <div class="card note"><h3>Trip overview</h3><p style="margin:0">${single ? html`<b>${tripWhen(a.hub)}</b> at ${a.hub.address}. ${members} families share ${slots && slots.length ? plural(slots.length, 'lift', 'lifts') : 'the lifts'}.${members > 2 ? ' The families not driving travel as passengers.' : ''}` : slots && slots.length ? `${members} families share ${slots.length} trips this week: that’s about ${per % 1 ? per.toFixed(1) : per} each!` : `${members} families share the trips.`}</p></div>
-    ${single && past ? html`<div class="card flat"><span>This trip has happened. ${a.isAdmin ? 'To reuse the group for the next one, change the date under Families → Group → Edit details.' : 'The club can set a new date for the next one.'}</span></div>` : ''}
+    ${single && past ? html`<div class="card flat"><span>This trip has happened. ${a.isAdmin ? 'To reuse the group for the next one, change the date on the club’s Overview.' : 'The club can set a new date for the next one.'}</span></div>` : ''}
     ${swapFrom ? html`<div class="card flat" style="background:var(--surface)"><span><b>Swapping your ${slotLabel(slots.find(x => x.id === swapFrom), a.hub)}.</b> Tap the slot you’d like instead.</span><button class="btn sm ghost" onClick=${() => setSwapFrom(null)}>Cancel swap</button></div>` : ''}
     <div class="card" style="padding:0;gap:0;overflow:hidden">
       <div style="padding:14px 16px"><h3>${single ? 'Lift rota' : 'Calendar'}</h3></div>
@@ -1742,7 +1779,7 @@ function Calendar({ a }) {
         <div class="cal-head"><span>${DAYS[i]}</span><span>${dayDate(i).toLocaleDateString('en-IE', { month: 'long', day: 'numeric' })}</span></div>
         ${slots.filter(x => x.day === i).sort((x, y) => x.kind !== y.kind ? (x.kind < y.kind ? -1 : 1) : (x.lead || 1) - (y.lead || 1)).map(slot => { const mine = slot.parent_id === a.uid;
           return html`<div class=${'cal-slot' + (mine ? ' mine' : '') + (swapFrom && !mine ? ' picking' : '')} onClick=${() => tapSlot(slot)}>
-            <div class="cal-who"><span class="small" style="min-width:92px">${single ? html`<b>${legName(a.hub, slot.kind)[0].toUpperCase() + legName(a.hub, slot.kind).slice(1)}</b><br/>` : ''}${times[slot.kind]}</span><span class=${'dot' + (slot.confirmed ? '' : ' amber')}></span><span>${who(slot.parent_id)}${slot.lead === 2 ? html` <span class="small muted">(second adult)</span>` : ''}</span></div>
+            <div class="cal-who"><span class="small" style="min-width:92px">${single ? html`<b>${legName(a.hub, slot.kind)[0].toUpperCase() + legName(a.hub, slot.kind).slice(1)}</b><br/>` : ''}${slot.slot_time ? hhmm(slot.slot_time) : times[slot.kind]}</span><span class=${'dot' + (slot.confirmed ? '' : ' amber')}></span><span>${who(slot.parent_id)}${slot.lead === 2 ? html` <span class="small muted">(second adult)</span>` : ''}</span></div>
             ${gone(slot) ? html`<span class="small muted">${slot.confirmed ? 'Done' : 'Passed'}</span>` : html`<div class="row" style="gap:6px">${mine ? html`
               ${slot.confirmed ? html`<span class="status accepted small">Confirmed</span>` : html`<button class="pill" onClick=${async e => { e.stopPropagation(); await a.run(() => rpc('confirm_slot', { p_slot: slot.id }), 'Slot confirmed'); load(); }}>Confirm</button>`}
               <button class="pill violet" onClick=${e => { e.stopPropagation(); setSwapFrom(slot.id); }}>Swap</button>`
@@ -1871,7 +1908,7 @@ function Live({ a }) {
     <div class="card note"><h3>${a.hub.name}</h3><p style="margin:0">${driverLoc
       ? `${name(driverLoc.parent_id)} is sharing their location${info ? `, about ${info.mins} min away` : ''}. Updated ${ago(driverLoc.updated_at).toLowerCase()}.`
       : sharing ? 'You’re sharing your location with your commute.' : 'No one is sharing their location right now. The parent doing the run can start sharing below.'}</p></div>
-    ${carPos ? html`<${SmartMap} s=${ms} variant="live" mode="car" carPos=${carPos} from=${routeFrom} onInfo=${setInfo} progress=${.5} label=${`Live map showing ${name(driverLoc.parent_id)}'s position`} />` : html`<${SmartMap} s=${ms} variant="trip" />`}
+    ${carPos ? html`<${SmartMap} s=${ms} variant="live" mode="car" carPos=${carPos} from=${routeFrom} who=${name(driverLoc.parent_id)} onInfo=${setInfo} progress=${.5} label=${`Live map showing ${name(driverLoc.parent_id)}'s position`} />` : html`<${SmartMap} s=${ms} variant="trip" />`}
     <div class="sharing">${sharing ? html`<span class="pulse"></span>Sharing your location` : ''}</div>
     ${geoErr ? html`<p class="err center" style="margin:0">${geoErr}</p>` : ''}
     ${sharing ? html`<button class="btn ghost" onClick=${stop}>Stop sharing my location</button>` : html`<button class="btn ghost" onClick=${start}>${I.pin} Share my location for this trip</button>`}
@@ -1925,7 +1962,7 @@ function ParentProfile({ a }) {
     await a.reload({ land: true }); a.go('profile');
   };
   return html`<main class="screen">
-    <div><h2 class="title">My profile</h2><div class="crumbs"><b>Dashboard</b>•<span>Profile</span></div></div>
+    <div><h2 class="title">My profile</h2></div>
     <${ProfileHero} name=${name} line1=${a.hub ? a.hub.name : 'No group yet'} line2=${(a.profile.plus ? 'Scata Plus · ' : '') + a.session.user.email} tabs=${''} />
     ${a.commuting ? html`<div class="card"><${Stats} s=${savings(a.commute.mode, Math.max(1, accepted), tripCount(a.hub))} labels=${Array(3).fill('saved ' + perTrips(a.hub))} /></div>` : ''}
     <div class="stack">
@@ -1955,7 +1992,7 @@ function NewChild({ a }) {
   const [f, setF] = useState({ name: '', dob: '' });
   const [tried, setTried] = useState(false);
   return html`<main class="screen">
-    <div><h2 class="title">New child</h2><div class="crumbs"><b>Profile</b>•<span>Add child</span></div></div>
+    <div><h2 class="title">New child</h2></div>
     <form class="card form" id="child-form" onSubmit=${async e => { e.preventDefault(); setTried(true); if (!f.name || !f.dob) return; await a.run(() => q(sb.from('children').insert({ parent_id: a.uid, name: f.name, dob: f.dob })), `${f.name} added`); await a.reload(); a.go('profile'); }}>
       <${Field} id="nc-name" label="First name" value=${f.name} onInput=${v => setF({ ...f, name: v })} err=${tried && !f.name && 'Enter a name'} />
       <${Field} id="nc-dob" label="Date of birth" type="date" value=${f.dob} onInput=${v => setF({ ...f, dob: v })} err=${tried && !f.dob && 'Pick a date'} />
@@ -1969,7 +2006,7 @@ function Commutes({ a }) {
   const accepted = a.gid ? (a.people[a.gid] || []).filter(p => p.status === 'accepted' && p.parent_id !== a.uid) : [];
   const run = a.kind.run[0].toUpperCase() + a.kind.run.slice(1);
   return html`<main class="screen">
-    <div><h2 class="title">Commutes</h2><div class="crumbs"><b>Dashboard</b>•<span>Commutes</span></div></div>
+    <div><h2 class="title">Commutes</h2></div>
     <${GroupPicker} a=${a} />
     <div class="card">
       <div class="row"><span class="mode on" style="width:48px;height:48px;cursor:default">${MODE_ICON[a.commute.mode]}</span><div class="grow"><b>${run} · ${a.hub.name}</b><div class="muted small">${MODE_NAME[a.commute.mode]}${isTrip(a.hub) ? ` · ${tripWhen(a.hub)}` : ''} · ${legName(a.hub, 'drop')} ${legTime(a.hub, 'drop')} · ${legName(a.hub, 'pick')} ${legTime(a.hub, 'pick')}</div></div></div>
@@ -1989,11 +2026,19 @@ function Notifications({ a }) {
   const [done, setDone] = useState({});
   const confirmSlot = async (n) => { await a.run(() => rpc('confirm_slot', { p_slot: n.slot_id }), 'Slot confirmed'); setDone({ ...done, [n.id]: true }); };
   const toRota = a.commuting && a.gid;
+  // Tapping a notification takes you to where you act on it.
+  const target = (n) => { const h = hubOf(n);
+    if (n.kind === 'chat') return 'live';
+    if (['rota', 'swap', 'confirm'].includes(n.kind)) return 'calendar';
+    if (h && h.role === 'admin' && ['join', 'school'].includes(n.kind)) return 'hubProfile';
+    if (h && h.commuting) return n.kind === 'joined' ? 'setup' : 'manage';
+    return h ? 'hubOverview' : null; };
+  const openN = (n) => { const t = target(n); if (!t) return; if (n.hub_id && hubOf(n)) openHub(n, t); else a.go(t); };
   return html`<main class="screen">
-    <div><h2 class="title">Notifications</h2><div class="crumbs"><b>Dashboard</b>•<span>Notifications</span></div></div>
+    <div><h2 class="title">Notifications</h2></div>
     ${a.commuting ? html`<${PendingInvites} a=${a} />` : ''}
     <${SwapRequests} a=${a} onDone=${() => a.reload()} />
-    <div class="stack" style="gap:4px">${(a.notifications || []).map(n => html`<div class=${'notif' + (n.read ? '' : ' unread')}><span class="ico">${icon[n.kind] || I.bell}</span><div class="grow"><div>${n.body}</div><div class="small muted">${ago(n.created_at)}</div>
+    <div class="stack" style="gap:4px">${(a.notifications || []).map(n => html`<div class=${'notif' + (n.read ? '' : ' unread')}><span class="ico">${icon[n.kind] || I.bell}</span><div class="grow"><div role=${target(n) ? 'button' : null} tabindex=${target(n) ? 0 : null} style=${target(n) ? 'cursor:pointer' : ''} onClick=${() => openN(n)} onKeyDown=${e => { if (e.key === 'Enter') openN(n); }}><div>${n.body}</div><div class="small muted">${ago(n.created_at)}${target(n) ? ' · tap to open' : ''}</div></div>
       ${n.kind === 'confirm' && n.slot_id || (['rota', 'swap', 'confirm'].includes(n.kind) && toRota) ? html`<div class="row" style="gap:6px;margin-top:6px">${n.kind === 'confirm' && n.slot_id ? (done[n.id] ? html`<span class="status accepted small">Confirmed</span>` : html`<button class="pill" disabled=${a.busy} onClick=${() => confirmSlot(n)}>Confirm</button>`) : ''}${toRota ? html`<button class="pill out" onClick=${() => a.go('calendar')}>Open the rota</button>` : ''}</div>` : ''}
       ${n.kind === 'join' && hubOf(n) && hubOf(n).role === 'admin' ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill" onClick=${() => openHub(n, 'hubProfile')}>Review requests</button></div>` : ''}
       ${['invite', 'match'].includes(n.kind) && hubOf(n) && hubOf(n).commuting ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill out" onClick=${() => hubOf(n) ? openHub(n, 'manage') : a.go('manage')}>Open My commute</button></div>` : ''}
