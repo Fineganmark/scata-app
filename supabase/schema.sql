@@ -114,7 +114,11 @@ alter table public.commute_groups drop constraint if exists commute_groups_hub_i
 alter table public.commute_groups add column if not exists covers text not null default 'both';
 alter table public.commute_groups drop constraint if exists commute_groups_covers_check;
 alter table public.commute_groups add constraint commute_groups_covers_check check (covers in ('both', 'drop', 'pick'));
--- How the commute travels, taken from the parent who started it. Car groups are limited by seats and 4 families;
+-- Clubs often have a van or minibus: up to 100 other children.
+alter table public.commutes drop constraint if exists commutes_seats_check;
+alter table public.commutes add constraint commutes_seats_check check (seats between 1 and 100);
+
+-- How the commute travels, taken from the parent who started it. Car groups are limited by seats;
 -- walking, cycling and bus groups by an adult-to-child ratio. Existing commutes take the mode of the parent who started them.
 do $$
 begin
@@ -663,7 +667,7 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 -- How full a commute is. Car: every family drives in turn, so all the children must fit in the smallest car
--- (a family's own children plus the seats it offers), and 4 families is the most. Walking, cycling and bus: up to
+-- (a family's own children plus the seats it offers). There's no cap on families. Walking, cycling and bus: up to
 -- 12 children, with one adult for every 6 on each trip. p_add counts one more family, to check before they join.
 create or replace function public.group_space(p_group uuid, p_add uuid default null)
 returns table (mode text, families int, kids int, places int, spare int)
@@ -674,7 +678,7 @@ language sql stable security definer set search_path = public as $$
        t as (select count(*)::int n, sum(kids_of(fam.pid))::int k, min(kids_of(fam.pid) + coalesce(c.seats, 0))::int cap
                from fam left join commutes c on c.parent_id = fam.pid and c.hub_id = (select hub_id from g))
   select g.mode, t.n, t.k, case when g.mode = 'car' then t.cap else 12 end,
-         case when g.mode = 'car' then case when t.n >= 4 then 0 else greatest(0, t.cap - t.k) end else greatest(0, 12 - t.k) end
+         case when g.mode = 'car' then greatest(0, t.cap - t.k) else greatest(0, 12 - t.k) end
     from t, g
 $$;
 
@@ -685,7 +689,6 @@ declare s record;
 begin
   select * into s from group_space(p_group, p_add);
   if s.mode = 'car' then
-    if s.families > 4 then return 'This commute already has 4 families, the most a car group can have.'; end if;
     if s.kids > s.places then return 'There aren’t enough seats. Every car in the group has to fit all ' || s.kids || ' children.'; end if;
   elsif s.kids > 12 then return 'This group would have more than 12 children, the most a walking, cycling or bus group can have.';
   end if;

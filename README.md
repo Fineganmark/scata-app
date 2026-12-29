@@ -11,6 +11,7 @@ Accounts and data live in Supabase (Postgres with row-level security, Auth and R
 ## Database setup (once per Supabase project)
 
 1. Supabase dashboard → SQL Editor → New query → paste all of `supabase/schema.sql` → Run. It is safe to run again after changes.
+   Or let GitHub do it on every merge: in Supabase click **Connect**, copy the **Session pooler** connection string (put your database password in place of `[YOUR-PASSWORD]`), and save it in GitHub → Settings → Secrets and variables → Actions as `SUPABASE_DB_URL`. The "Publish website" workflow then runs `schema.sql` before it publishes the site.
 2. Authentication → URL Configuration: Site URL `https://fineganmark.github.io/scata-app/`, and add the same address followed by `**` under Redirect URLs (for example `https://fineganmark.github.io/scata-app/**`), so the sign-up email can bring people back with their group code.
 3. Make yourself a Scata admin (opens the **Scata admin** panel in the menu: every account and group, Plus on/off, delete test accounts and groups). In the SQL Editor run, with the email you sign in with:
    `update public.profiles set is_admin = true where id = (select id from auth.users where email = 'you@example.com');`
@@ -22,7 +23,7 @@ Accounts and data live in Supabase (Postgres with row-level security, Auth and R
 
 - **Who can join a group:** open (anyone with the link), approval (an admin approves each family; people invited by email go straight in) or invite only (only invited emails). New groups default to approval; groups that existed before keep working as open.
 - **Commutes:** a parent starts a commute and invites families they know (search by name, or a friend link that still needs their OK). Scata suggests families on the same route to fill spare places, and families with no commute are offered ones with room or go on the waiting list. Both sides say yes before anyone joins. For 24 hours after a suggested family joins, the others can object.
-- **Size:** car commutes hold up to 4 families, and only as many children as the smallest car fits (each family's own children plus the seats it offers). Walking, cycling and bus groups hold up to 12 children, with a second adult on each trip above 6.
+- **Size:** car commutes have no limit on families, but hold only as many children as the smallest car fits (each family's own children plus the seats it offers). Walking, cycling and bus groups hold up to 12 children, with a second adult on each trip above 6.
 - **One commute per trip:** a family shares each trip in one commute at most: one commute for both, or one for drop-offs and another for pick-ups.
 - **Matching (straight-line estimates, no routing service):** cars within 1.5 km, walking, cycling and bus within 500 m, heading the same way to the group (within 30°), and under 5 minutes' detour for cars. Limits double for an invite-only list of under 40 families, and again when a parent widens their search.
 - **Rota:** each trip goes to the family most due one. A running tally of trips owed and done carries over from week to week, trips a family says it can't do go to others when possible, and nobody gets two trips at once.
