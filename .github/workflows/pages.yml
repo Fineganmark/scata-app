@@ -9,9 +9,28 @@ permissions:
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
+  # Brings the Supabase database up to date before the website changes, so the two always match.
+  # Needs the repository secret SUPABASE_DB_URL: the Session pooler connection string from Supabase > Connect.
+  # schema.sql is safe to re-run and is one transaction: if it fails, nothing changes and the site isn't published.
+  database:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run supabase/schema.sql
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::warning::SUPABASE_DB_URL isn't set, so the database was not updated. Run supabase/schema.sql in the SQL Editor by hand."
+            exit 0
+          fi
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -q -f supabase/schema.sql
+          echo "Database updated."
   deploy:
+    needs: database
     runs-on: ubuntu-latest
     environment:
       name: github-pages
