@@ -650,7 +650,7 @@ function App() {
   const go = (r) => { setRoute(r); setDrawer(false); try { window.scrollTo(0, 0); } catch (e) {} };
   const uid = session && session.user.id;
   const [splash, setSplash] = useState(true);
-  useEffect(() => { const t = setTimeout(() => setSplash(false), 900); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 2000); return () => clearTimeout(t); }, []);
 
   useEffect(() => {
     if (!sb) return;
@@ -719,7 +719,7 @@ function App() {
   };
 
   if (!sb) return html`<div class="phone"><main class="screen" style="padding-top:28px"><div class="logo-wrap"><${Logo} size="lg" /></div><div class="card note"><h3>Scata isn’t connected to its database yet</h3><p style="margin:0">The site needs its Supabase address and public key in config.js.</p></div></main></div>`;
-  if (splash) return html`<div class="phone"><main class="screen splash" style="padding-top:22vh;text-align:center"><img src="icons/icon-192.png" alt="" width="120" height="120" style="border-radius:28px;margin:0 auto" /><div class="logo-wrap" style="margin-top:18px"><${Logo} size="lg" /></div><p class="muted center">Share the school run</p></main></div>`;
+  if (splash) return html`<div class="phone"><main class="screen splash" style="min-height:100vh;display:grid;place-items:center;align-content:center;gap:20px;text-align:center"><img src="icons/icon-512.png" alt="Scata" width="200" height="200" style="border-radius:44px;margin:0 auto" /><p class="muted center" style="font-size:18px">Share the school run</p></main></div>`;
   if (session === undefined || (session && !d.loaded)) return html`<div class="phone"><main class="screen" style="padding-top:40px"><div class="logo-wrap"><${Logo} size="lg" /></div><p class="center muted">Loading…</p></main></div>`;
 
   const screens = {
@@ -767,7 +767,7 @@ function Drawer({ a, meName, close }) {
     ...(a.commuting ? [['manage', 'My commute', I.home], ['calendar', 'Calendar', I.cal], ['trip', `Next ${k.trip}`, I.route], ['commutes', 'Commutes', I.car]] : []),
     ...(a.isAdmin ? [['hubOverview', a.commuting ? 'Group overview' : 'Overview', a.commuting ? I.bank : I.home], ['invite', `Invite ${k.people}`, I.mail], ['hubProfile', k.people[0].toUpperCase() + k.people.slice(1), I.user], ['reports', 'Reports', I.chart]] : []),
     ['profile', 'My profile', I.idcard], ['notifications', 'Notifications', I.bell],
-    ...(a.profile.plus ? [...(a.commuting ? [['live', 'Live tracking and chat', I.route]] : []), ['plus', 'Scata Plus (on)', I.bolt]] : [['plus', 'Get Scata Plus', I.bolt]]),
+    ...(a.profile.plus ? [...(a.commuting ? [['live', 'Live tracking and chat', I.route]] : []), ['plus', 'Scata Plus (on)', I.plus]] : [['plus', 'Get Scata Plus', I.plus]]),
     ['start', 'Join or set up a group', I.plus],
     ...(a.profile.is_admin ? [['admin', 'Scata admin', I.shield]] : []),
   ];
@@ -1427,7 +1427,6 @@ function Setup({ a }) {
       </div>
       <div class="stack"><span class="center">As well as your own, how many other children can you take?</span>
         <div class="choice">${[1, 2, 3].map(k => html`<button class=${'seat' + (c.seats === k ? ' on' : '')} aria-pressed=${c.seats === k} aria-label=${k + (k === 1 ? ' other child' : ' other children')} onClick=${() => set('seats', k)}>${k}</button>`)}<select class=${'seat seat-more' + (c.seats >= 4 ? ' on' : '')} aria-label="4 or more other children" value=${c.seats >= 4 ? String(c.seats) : ''} onChange=${e => e.target.value && set('seats', Number(e.target.value))}><option value="">4+</option>${Array.from({ length: 97 }, (_, i) => i + 4).map(n => html`<option value=${String(n)}>${n}</option>`)}</select></div>
-        <span class="small muted center">A van or minibus? Pick 4+ and choose how many.</span>
       </div>
       <div class="stack" style="gap:18px"><span class="center">Where do you leave from?</span>
         <${Field} id="su-home" label="Home Eircode or address" value=${c.home || ''} onInput=${v => set('home', v)} hint="Only used to find families near you. Other parents never see it." err=${tried && !c.home && 'Enter your Eircode or address'} />
@@ -1843,7 +1842,7 @@ function NextTrip({ a }) {
 function Plus({ a }) {
   const on = a.profile.plus;
   return html`<main class="screen">
-    <div class="hello"><h1>Scata Plus ⚡</h1><p>Extra peace of mind on every trip</p></div>
+    <div class="hello"><h1>Scata Plus <span class="plus-badge" aria-hidden="true">+</span></h1><p>Extra peace of mind on every trip</p></div>
     <div class="card plus-card" style="gap:16px">
       ${[['Live tracking', 'Follow the trip on the map while the driver shares their location.'], ['In-commute chat', 'Message the families in your commute without swapping numbers.'], ['Pick-up and arrival alerts', 'Get told when your child is collected and arrives.']].map(([x, y]) => html`<div class="feature">${I.check}<div><b>${x}</b><div class="muted">${y}</div></div></div>`)}
       <div class="center"><span style="font-size:30px;font-weight:800">€5.99</span><span class="muted"> / month</span></div>
