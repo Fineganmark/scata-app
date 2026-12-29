@@ -262,6 +262,7 @@ h3 { font-size: 17px; margin: 0; font-weight: 700; text-wrap: balance; }
 .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--green-soft); color: var(--ink); white-space: nowrap; }
 .tag.amber { background: var(--amber-soft); }
 .tag.red { background: var(--red-soft); color: var(--red); }
+.seat-more { appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center; font-family: inherit; font-size: 18px; font-weight: 800; padding: 0; cursor: pointer; }
 </style>
 
 <div id="app"></div>
@@ -1436,7 +1437,8 @@ function Setup({ a }) {
         <div class="choice">${['walk', 'bike', 'car', 'bus'].map(m => html`<div><button class=${'mode' + (c.mode === m ? ' on' : '')} aria-pressed=${c.mode === m} aria-label=${MODE_NAME[m]} onClick=${() => set('mode', m)}>${MODE_ICON[m]}</button><div class="choice-label">${{ walk: 'Walk', bike: 'Cycle', car: 'Car', bus: 'Bus' }[m]}</div></div>`)}</div>
       </div>
       <div class="stack"><span class="center">As well as your own, how many other children can you take?</span>
-        <div class="choice">${[1, 2, 3, 4].map(k => html`<button class=${'seat' + (c.seats === k ? ' on' : '')} aria-pressed=${c.seats === k} aria-label=${k + (k === 1 ? ' other child' : ' other children')} onClick=${() => set('seats', k)}>${k}</button>`)}</div>
+        <div class="choice">${[1, 2, 3].map(k => html`<button class=${'seat' + (c.seats === k ? ' on' : '')} aria-pressed=${c.seats === k} aria-label=${k + (k === 1 ? ' other child' : ' other children')} onClick=${() => set('seats', k)}>${k}</button>`)}<select class=${'seat seat-more' + (c.seats >= 4 ? ' on' : '')} aria-label="4 or more other children" value=${c.seats >= 4 ? String(c.seats) : ''} onChange=${e => e.target.value && set('seats', Number(e.target.value))}><option value="">4+</option>${Array.from({ length: 97 }, (_, i) => i + 4).map(n => html`<option value=${String(n)}>${n}</option>`)}</select></div>
+        <span class="small muted center">A van or minibus? Pick 4+ and choose how many.</span>
       </div>
       <div class="stack" style="gap:18px"><span class="center">Where do you leave from?</span>
         <${Field} id="su-home" label="Home Eircode or address" value=${c.home || ''} onInput=${v => set('home', v)} hint="Only used to find families near you. Other parents never see it." err=${tried && !c.home && 'Enter your Eircode or address'} />

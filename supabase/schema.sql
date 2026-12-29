@@ -114,6 +114,10 @@ alter table public.commute_groups drop constraint if exists commute_groups_hub_i
 alter table public.commute_groups add column if not exists covers text not null default 'both';
 alter table public.commute_groups drop constraint if exists commute_groups_covers_check;
 alter table public.commute_groups add constraint commute_groups_covers_check check (covers in ('both', 'drop', 'pick'));
+-- Clubs often have a van or minibus: up to 100 other children.
+alter table public.commutes drop constraint if exists commutes_seats_check;
+alter table public.commutes add constraint commutes_seats_check check (seats between 1 and 100);
+
 -- How the commute travels, taken from the parent who started it. Car groups are limited by seats and 4 families;
 -- walking, cycling and bus groups by an adult-to-child ratio. Existing commutes take the mode of the parent who started them.
 do $$
