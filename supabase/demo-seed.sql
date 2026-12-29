@@ -107,7 +107,7 @@ insert into public.commutes (parent_id, hub_id, home, lat, lng, mode, seats, dro
 select pg_temp.u(n), 'de300000-0000-4000-8000-100000000001', home, lat, lng, mode, seats, '08:30-09:00', '14:30-15:00', accepted, now() - interval '3 days'
   from (values
     (2,  'Griffith Avenue, Dublin 9',     53.3741, -6.2482, 'car',  3, true),
-    (3,  'Hampstead Avenue, Dublin 9',    53.3769, -6.2511, 'car',  2, true),
+    (3,  'Hampstead Avenue, Dublin 9',    53.3769, -6.2511, 'car',  4, true),
     (4,  'Grace Park Road, Dublin 9',     53.3735, -6.2440, 'car',  3, true),
     (5,  'St Alphonsus Road, Dublin 9',   53.3655, -6.2601, 'walk', 4, true),
     (8,  'Botanic Avenue, Dublin 9',      53.3683, -6.2617, 'walk', 4, true),
@@ -123,17 +123,18 @@ select pg_temp.u(n), 'de300000-0000-4000-8000-100000000002', home, lat, lng, 'ca
   from (values
     (2,  'Griffith Avenue, Dublin 9',  53.3741, -6.2482, 3),
     (4,  'Grace Park Road, Dublin 9',  53.3735, -6.2440, 3),
-    (10, 'Collins Avenue, Dublin 9',   53.3828, -6.2459, 3),
+    (10, 'Collins Avenue, Dublin 9',   53.3828, -6.2459, 4),
     (12, 'Clonturk Park, Dublin 9',    53.3702, -6.2488, 2)
   ) v(n, home, lat, lng, seats);
 
 -- ---------- 4. commute groups ----------
 -- A: Seán's car pool (Seán, Paul, Niamh).  B: Ciara's walking bus (Ciara, Emma; David invited today).
 -- C: Seán's lift share for the away match (Seán, Niamh, Conor).
-insert into public.commute_groups (id, hub_id, owner_id, created_at) values
-  ('de300000-0000-4000-8000-200000000001', 'de300000-0000-4000-8000-100000000001', pg_temp.u(2), now() - interval '16 days'),
-  ('de300000-0000-4000-8000-200000000002', 'de300000-0000-4000-8000-100000000001', pg_temp.u(5), now() - interval '15 days'),
-  ('de300000-0000-4000-8000-200000000003', 'de300000-0000-4000-8000-100000000002', pg_temp.u(2), now() - interval '4 days');
+-- Every car must fit all the children in its commute, so Paul and Conor offer 4 seats.
+insert into public.commute_groups (id, hub_id, owner_id, mode, created_at) values
+  ('de300000-0000-4000-8000-200000000001', 'de300000-0000-4000-8000-100000000001', pg_temp.u(2), 'car',  now() - interval '16 days'),
+  ('de300000-0000-4000-8000-200000000002', 'de300000-0000-4000-8000-100000000001', pg_temp.u(5), 'walk', now() - interval '15 days'),
+  ('de300000-0000-4000-8000-200000000003', 'de300000-0000-4000-8000-100000000002', pg_temp.u(2), 'car',  now() - interval '4 days');
 
 insert into public.group_members (group_id, parent_id, status, created_at) values
   ('de300000-0000-4000-8000-200000000001', pg_temp.u(3), 'accepted', now() - interval '16 days'),
