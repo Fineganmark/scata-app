@@ -1258,7 +1258,7 @@ function HubCommutes({ a, hub, onChange }) {
     ${rows === null ? html`<div class="trow" style="grid-template-columns:1fr"><span class="muted">Loading…</span></div>` : ''}
     ${(rows || []).map(g => html`<button class=${'trow rowbtn' + (open === g.id ? ' on' : '')} style="grid-template-columns:1fr auto" aria-expanded=${open === g.id} onClick=${() => { setOpen(open === g.id ? null : g.id); setPick(''); }}>
         <span><b>${g.owner}</b><br/><span class="small muted">${g.members ? 'With ' + g.members : 'No one has joined yet'}${Number(g.pending) ? ` · ${g.pending} waiting to answer` : ''}</span><br/>
-          <span class="small muted">${coversLabel(hub, g.covers)} · ${MODE_NAME[g.mode]} · ${g.mode === 'car' ? `${g.families} of ${MAX_FAMILIES} families, ${g.spare ? plural(g.spare, 'seat', 'seats') + ' free' : 'full'}` : `${g.kids} of ${MAX_WALKERS} children`}</span></span>
+          <span class="small muted">${coversLabel(hub, g.covers)} · ${MODE_NAME[g.mode]} · ${g.mode === 'car' ? `${plural(g.families, 'family', 'families')}, ${g.spare ? plural(g.spare, 'seat', 'seats') + ' free' : 'full'}` : `${g.kids} of ${MAX_WALKERS} children`}</span></span>
         <span class=${'status ' + (g.families > 1 ? 'accepted' : 'pending')}>${g.families > 1 ? (g.spare ? 'Room' : 'Full') : 'Needs families'}</span>
       </button>
       ${open === g.id ? html`<div class="rowacts" style="flex-wrap:wrap">
@@ -1513,16 +1513,16 @@ const coversLabel = (h, c) => (isTrip(h) ? { both: 'Lift there and home', drop: 
 const legsWord = (h, legs) => legs.length === 2 ? (isTrip(h) ? 'lifts' : 'trips') : `${legName(h, legs[0])}${isTrip(h) ? '' : 's'}`;
 // The trips (drop, pick) I don't share in a commute yet: one I started or joined covers each trip at most once.
 const freeLegs = (a) => { const used = new Set(); (a.groups || []).filter(g => g.status === 'accepted').forEach(g => LEGS(g.covers).forEach(l => used.add(l))); return ['drop', 'pick'].filter(l => !used.has(l)); };
-// Room left in a commute. Car: everyone drives in turn, so all the children must fit the smallest car, and 4 families at most.
+// Room left in a commute. Car: everyone drives in turn, so all the children must fit the smallest car.
 // Walking, cycling and bus: up to 12 children, with a second adult on each trip above 6.
-const MAX_FAMILIES = 4, MAX_WALKERS = 12, PER_ADULT = 6;
+const MAX_WALKERS = 12, PER_ADULT = 6;
 function spaceOf(accepted, mode) {
   const families = accepted.length;
   const kids = accepted.reduce((s, p) => s + Math.max(1, Number(p.kids || 0)), 0);
   if (mode !== 'car') return { families, kids, places: MAX_WALKERS, spare: Math.max(0, MAX_WALKERS - kids), full: kids >= MAX_WALKERS ? 'This group has 12 children, the most for a walking, cycling or bus group.' : '' };
   const places = Math.min(...accepted.map(p => Number(p.places || 0)));
-  const spare = families >= MAX_FAMILIES ? 0 : Math.max(0, places - kids);
-  return { families, kids, places, spare, full: families >= MAX_FAMILIES ? 'Your commute has 4 families, the most for a car group.' : spare ? '' : 'The smallest car in your commute is full.' };
+  const spare = Math.max(0, places - kids);
+  return { families, kids, places, spare, full: spare ? '' : 'The smallest car in your commute is full.' };
 }
 const ownerOf = (a, gid) => (a.people[gid] || []).find(p => p.is_owner) || { first_name: 'A parent', last_name: '' };
 const commuteName = (a, g) => g.mine ? 'Your commute' : `${ownerOf(a, g.id).first_name}’s commute`;
@@ -1569,9 +1569,9 @@ function CommuteCard({ a, g }) {
   return html`<div class="card" style="gap:12px">
     <div class="row"><span class="mode on" style="width:44px;height:44px;cursor:default;flex:none">${MODE_ICON[g.mode]}</span><div class="grow"><h3>${commuteName(a, g)}</h3><div class="small muted">${coversLabel(a.hub, g.covers)} · ${MODE_NAME[g.mode]}</div></div></div>
     <div class="small">${g.mode === 'car'
-      ? html`<b>${sp.families} of ${MAX_FAMILIES}</b> families · <b>${sp.kids} of ${sp.places}</b> seats for children${sp.spare ? ` · ${plural(sp.spare, 'seat', 'seats')} free` : ''}`
+      ? html`<b>${plural(sp.families, 'family', 'families')}</b> · <b>${sp.kids} of ${sp.places}</b> seats for children${sp.spare ? ` · ${plural(sp.spare, 'seat', 'seats')} free` : ''}`
       : html`<b>${sp.kids} of ${MAX_WALKERS}</b> children${sp.kids > PER_ADULT ? ' · two adults on each trip' : ''}${sp.spare ? ` · room for ${sp.spare} more` : ''}`}</div>
-    ${g.mode === 'car' ? html`<p class="small muted" style="margin:0">Everyone takes a turn driving, so every car must fit all the children. The commute is full when the smallest car is full, or at 4 families.</p>` : ''}
+    ${g.mode === 'car' ? html`<p class="small muted" style="margin:0">Everyone takes a turn driving, so every car must fit all the children. The commute is full when the smallest car is full.</p>` : ''}
     <div class="stack" style="gap:8px">${people.map(p => html`<div class="row" style="gap:10px">
       <${Avatar} name=${p.first_name + ' ' + p.last_name} size="sm" />
       <div class="grow" style="min-width:0"><b>${p.parent_id === a.uid ? 'You' : p.first_name + ' ' + p.last_name}</b><div class="small muted">${plural(Math.max(1, Number(p.kids || 0)), 'child', 'children')}${why(p)}</div></div>
