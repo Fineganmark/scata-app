@@ -114,9 +114,12 @@ alter table public.commute_groups drop constraint if exists commute_groups_hub_i
 alter table public.commute_groups add column if not exists covers text not null default 'both';
 alter table public.commute_groups drop constraint if exists commute_groups_covers_check;
 alter table public.commute_groups add constraint commute_groups_covers_check check (covers in ('both', 'drop', 'pick'));
--- Clubs often have a van or minibus: up to 100 other children.
+-- Clubs often have a van or minibus: up to 100 other children. 0 means the family can't take anyone else.
 alter table public.commutes drop constraint if exists commutes_seats_check;
-alter table public.commutes add constraint commutes_seats_check check (seats between 1 and 100);
+alter table public.commutes add constraint commutes_seats_check check (seats between 0 and 100);
+-- 'none': the family isn't travelling. Their children get lifts, and they're left off the rota.
+alter table public.commutes drop constraint if exists commutes_mode_check;
+alter table public.commutes add constraint commutes_mode_check check (mode in ('walk', 'bike', 'car', 'bus', 'none'));
 
 -- How the commute travels, taken from the parent who started it. Car groups are limited by seats;
 -- walking, cycling and bus groups by an adult-to-child ratio. Existing commutes take the mode of the parent who started them.
@@ -313,7 +316,7 @@ revoke execute on function public.notify_group(uuid, text, text) from public, an
 create or replace function public.trip_word(h uuid) returns text
 language sql stable security definer set search_path = public as $$
   select case when kind = 'school' then 'the school run to ' || name
-              when kind = 'sport' and trip_date is not null then 'lifts to ' || name || ' on ' || to_char(trip_date, 'Dy DD Mon')
+              when kind = 'sport' and trip_date is not null then 'trips to ' || name || ' on ' || to_char(trip_date, 'Dy DD Mon')
               else 'trips to ' || name end from hubs where id = h
 $$;
 
@@ -321,7 +324,7 @@ $$;
 create or replace function public.slot_word(s public.rota_slots) returns text
 language sql stable security definer set search_path = public as $$
   select case when h.kind = 'sport' and h.trip_date is not null
-              then to_char(s.week_start + s.day, 'Dy DD Mon') || ' ' || case s.kind when 'drop' then 'lift there' else 'lift home' end
+              then to_char(s.week_start + s.day, 'Dy DD Mon') || ' ' || case s.kind when 'drop' then 'trip there' else 'trip home' end
               else to_char(s.week_start + s.day, 'Dy DD Mon') || ' ' || case s.kind when 'drop' then 'drop-off' else 'pick-up' end end
     from commute_groups g join hubs h on h.id = g.hub_id where g.id = s.group_id
 $$;
@@ -666,6 +669,19 @@ language sql stable security definer set search_path = public as $$
   select greatest(1, (select count(*)::int from children where parent_id = p_parent))
 $$;
 
+-- Families in a commute who take a turn: they travel, and in a car they have room for others.
+create or replace function public.drives(p_parent uuid, p_hub uuid, p_mode text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select c.mode <> 'none' and (p_mode <> 'car' or c.seats > 0) from commutes c where c.parent_id = p_parent and c.hub_id = p_hub), true)
+$$;
+
+-- What a group shows before you join it, from its code.
+create or replace function public.hub_preview(p_code text)
+returns table (name text, kind text, address text, trip_date date, open_time text, close_time text, join_policy text)
+language sql stable security definer set search_path = public as $$
+  select h.name, h.kind, h.address, h.trip_date, h.open_time, h.close_time, h.join_policy from hubs h where h.code = lower(trim(p_code))
+$$;
+
 -- How full a commute is. Car: every family drives in turn, so all the children must fit in the smallest car
 -- (a family's own children plus the seats it offers). There's no cap on families. Walking, cycling and bus: up to
 -- 12 children, with one adult for every 6 on each trip. p_add counts one more family, to check before they join.
@@ -675,7 +691,7 @@ language sql stable security definer set search_path = public as $$
   with g as (select * from commute_groups where id = p_group),
        fam as (select owner_id pid from g union select parent_id from group_members where group_id = p_group and status = 'accepted'
                union select p_add where p_add is not null),
-       t as (select count(*)::int n, sum(kids_of(fam.pid))::int k, min(kids_of(fam.pid) + coalesce(c.seats, 0))::int cap
+       t as (select count(*)::int n, sum(kids_of(fam.pid))::int k, coalesce(min(kids_of(fam.pid) + coalesce(c.seats, 0)) filter (where c.parent_id is null or (c.mode <> 'none' and c.seats > 0)), 0)::int cap
                from fam left join commutes c on c.parent_id = fam.pid and c.hub_id = (select hub_id from g))
   select g.mode, t.n, t.k, case when g.mode = 'car' then t.cap else 12 end,
          case when g.mode = 'car' then greatest(0, t.cap - t.k) else greatest(0, 12 - t.k) end
@@ -699,8 +715,8 @@ end $$;
 create or replace function public.covers_word(g public.commute_groups) returns text
 language sql stable security definer set search_path = public as $$
   select case g.covers when 'both' then ''
-              when 'drop' then case when h.kind = 'sport' and h.trip_date is not null then ' (lift there only)' else ' (drop-offs only)' end
-              else case when h.kind = 'sport' and h.trip_date is not null then ' (lift home only)' else ' (pick-ups only)' end end
+              when 'drop' then case when h.kind = 'sport' and h.trip_date is not null then ' (trip there only)' else ' (drop-offs only)' end
+              else case when h.kind = 'sport' and h.trip_date is not null then ' (trip home only)' else ' (pick-ups only)' end end
     from hubs h where h.id = g.hub_id
 $$;
 
@@ -744,6 +760,7 @@ declare g commute_groups; c commutes;
 begin
   select * into c from commutes where parent_id = auth.uid() and hub_id = p_hub and accepted_terms;
   if c.parent_id is null then raise exception 'Set up your own commute first'; end if;
+  if c.mode = 'none' then raise exception 'You''ve said you''re not travelling, so join a commute instead of starting one'; end if;
   if p_covers is null or p_covers not in ('both', 'drop', 'pick') then raise exception 'Choose drop-offs, pick-ups or both'; end if;
   if not legs_of(p_covers) <@ free_legs(p_hub, auth.uid()) then
     raise exception 'You already share some of these trips in another commute here. Start one for the other trips, or leave that commute first.';
@@ -959,7 +976,7 @@ language sql stable security definer set search_path = public as $$
                   where c.lat is not null and (c.parent_id = g.owner_id or c.parent_id in (select m.parent_id from group_members m where m.group_id = p_group and m.status = 'accepted'))),
        cand as (select c.*, (select min(km(x.lat, x.lng, c.lat, c.lng)) from homes x) d
                   from commutes c join g on c.hub_id = g.hub_id
-                 where c.accepted_terms and c.mode = g.mode and c.lat is not null and c.parent_id <> g.owner_id
+                 where c.accepted_terms and (c.mode = g.mode or c.mode = 'none') and c.lat is not null and c.parent_id <> g.owner_id
                    and not exists (select 1 from group_members m where m.group_id = p_group and m.parent_id = c.parent_id))
   select cand.parent_id, p.first_name, kids_of(cand.parent_id), round(cand.d::numeric, 1), detour_min(o.lat, o.lng, cand.lat, cand.lng, h.lat, h.lng)
     from cand join profiles p on p.id = cand.parent_id, g, h, o
@@ -981,7 +998,7 @@ language sql stable security definer set search_path = public as $$
                             where x.hub_id = g.hub_id and x.lat is not null
                               and (x.parent_id = g.owner_id or x.parent_id in (select m.parent_id from group_members m where m.group_id = g.id and m.status = 'accepted'))) d,
                      (select m.status from group_members m where m.group_id = g.id and m.parent_id = auth.uid()) mine
-                from commute_groups g, me where g.hub_id = p_hub and g.owner_id <> auth.uid() and g.mode = me.mode)
+                from commute_groups g, me where g.hub_id = p_hub and g.owner_id <> auth.uid() and (g.mode = me.mode or me.mode = 'none'))
   select gs.id, p.first_name, gs.covers, s.families, s.kids, s.spare, round(gs.d::numeric, 1), detour_min(o.lat, o.lng, me.lat, me.lng, h.lat, h.lng), coalesce(gs.mine, 'none')
     from gs join profiles p on p.id = gs.owner_id join commutes o on o.parent_id = gs.owner_id and o.hub_id = gs.hub_id
          cross join me cross join h cross join lateral group_space(gs.id) s
@@ -1091,8 +1108,11 @@ begin
   if not exists (select 1 from rota_slots where group_id = p_group and week_start = wk) then
     select array_agg(pid order by pid) into members from (
       select g.owner_id pid union select parent_id from group_members where group_id = p_group and status = 'accepted') x;
-    n := array_length(members, 1);
-    if n < 2 then raise exception 'Invite at least one family who accepts before building a rota'; end if;
+    if coalesce(array_length(members, 1), 0) < 2 then raise exception 'Invite at least one family who accepts before building a rota'; end if;
+    -- Families who aren't travelling (or have no room in their car) get lifts, so they don't take a turn.
+    select array_agg(m order by m) into members from unnest(members) m where drives(m, g.hub_id, g.mode);
+    n := coalesce(array_length(members, 1), 0);
+    if n < 1 then raise exception 'Nobody in this commute is driving yet'; end if;
     select array_agg(x order by x) into ds from (select distinct unnest(h.days) x from hubs h where h.id = g.hub_id) y;
     legs := legs_of(g.covers);
     leads := case when g.mode <> 'car' and (select sum(kids_of(m)) from unnest(members) m) > 6 then 2 else 1 end;
@@ -1254,12 +1274,12 @@ returns table (parent_id uuid, first_name text, last_name text, status text, is_
                family_ok boolean, group_ok boolean, source text, joined_at timestamptz, places int)
 language sql stable security definer set search_path = public as $$
   select p.id, p.first_name, p.last_name, 'accepted', true, (select count(*) from children c where c.parent_id = p.id),
-         true, true, 'invite', g.created_at, kids_of(p.id) + coalesce(c.seats, 0)
+         true, true, 'invite', g.created_at, case when c.mode = 'none' or (g.mode = 'car' and c.seats = 0) then null else kids_of(p.id) + coalesce(c.seats, 0) end
     from commute_groups g join profiles p on p.id = g.owner_id left join commutes c on c.parent_id = g.owner_id and c.hub_id = g.hub_id
    where g.id = p_group and (in_group(p_group) or exists (select 1 from group_members where group_id = p_group and parent_id = auth.uid()))
   union all
   select p.id, p.first_name, p.last_name, m.status, false, (select count(*) from children c where c.parent_id = p.id),
-         m.family_ok, m.group_ok, m.source, m.joined_at, kids_of(p.id) + coalesce(c.seats, 0)
+         m.family_ok, m.group_ok, m.source, m.joined_at, case when c.mode = 'none' or (g.mode = 'car' and c.seats = 0) then null else kids_of(p.id) + coalesce(c.seats, 0) end
     from group_members m join commute_groups g on g.id = m.group_id join profiles p on p.id = m.parent_id
          left join commutes c on c.parent_id = m.parent_id and c.hub_id = g.hub_id
    where m.group_id = p_group and (in_group(p_group) or m.parent_id = auth.uid())
