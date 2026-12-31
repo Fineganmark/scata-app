@@ -48,6 +48,8 @@ create table if not exists public.profiles (
 -- Scata admins (the people who run Scata) see and manage everything from the admin panel.
 -- Nobody can give this to themselves from the app; it is set in the SQL Editor (see README).
 alter table public.profiles add column if not exists is_admin boolean not null default false;
+-- When the person accepted Scata's terms (once, when they signed up). Their runs then don't ask again.
+alter table public.profiles add column if not exists terms_at timestamptz;
 
 -- Who belongs to each hub. Admins (the school, the coach, or the parent who set it up) manage it.
 create table if not exists public.hub_members (
@@ -428,7 +430,7 @@ create policy "mark notifications read" on public.notifications for update to au
 
 -- Columns a person may change on their own rows.
 revoke insert, update on public.profiles from authenticated;
-grant update (first_name, last_name, plus) on public.profiles to authenticated;
+grant update (first_name, last_name, plus, terms_at) on public.profiles to authenticated;
 revoke update on public.notifications from authenticated;
 grant update (read) on public.notifications to authenticated;
 revoke update on public.hubs from authenticated;
@@ -653,7 +655,10 @@ language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(l), '{}') from unnest(array['drop', 'pick']) l
    where not exists (select 1 from commute_groups g
                       where g.hub_id = p_hub and l = any(legs_of(g.covers))
-                        and (g.owner_id = p_parent or exists (select 1 from group_members m where m.group_id = g.id and m.parent_id = p_parent and m.status = 'accepted')))
+                        -- A run a family started that no one else has joined yet doesn't count: they can still join another
+                        -- family's run, and their own empty one is closed when they do (see complete_join).
+                        and ((g.owner_id = p_parent and exists (select 1 from group_members m where m.group_id = g.id and m.status = 'accepted'))
+                             or exists (select 1 from group_members m where m.group_id = g.id and m.parent_id = p_parent and m.status = 'accepted')))
 $$;
 
 -- True when a family shares trips with at least one other family at a hub.
@@ -762,6 +767,10 @@ begin
   if c.parent_id is null then raise exception 'Set up your own run first'; end if;
   if c.mode = 'none' then raise exception 'You''ve said you''re not travelling, so join a run instead of starting one'; end if;
   if p_covers is null or p_covers not in ('both', 'drop', 'pick') then raise exception 'Choose drop-offs, pick-ups or both'; end if;
+  -- Already started one on their own for these trips? Use it.
+  select * into g from commute_groups o where o.hub_id = p_hub and o.owner_id = auth.uid() and legs_of(o.covers) && legs_of(p_covers) limit 1;
+  if g.id is not null and not exists (select 1 from group_members x where x.group_id = g.id and x.status = 'accepted') then return g; end if;
+  g := null;
   if not legs_of(p_covers) <@ free_legs(p_hub, auth.uid()) then
     raise exception 'You’re already in another run here for some of these. Start one for the others, or leave that run first.';
   end if;
@@ -785,6 +794,10 @@ begin
   why := group_fit(p_group, p_parent);
   if why is not null then raise exception '%', why; end if;
   update group_members set status = 'accepted', family_ok = true, group_ok = true, joined_at = now() where group_id = p_group and parent_id = p_parent;
+  -- A run they started on their own for the same trips, with no one else in it yet, closes now that they've joined this one.
+  delete from commute_groups o
+   where o.hub_id = g.hub_id and o.owner_id = p_parent and o.id <> p_group and legs_of(o.covers) && legs_of(g.covers)
+     and not exists (select 1 from group_members x where x.group_id = o.id and x.status = 'accepted');
   -- Their other open invitations and requests for the same trips here lapse.
   delete from group_members x using commute_groups o
    where x.group_id = o.id and o.hub_id = g.hub_id and x.parent_id = p_parent and x.status = 'pending' and x.group_id <> p_group
