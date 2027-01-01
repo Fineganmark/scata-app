@@ -817,9 +817,12 @@ revoke execute on function public.complete_join(uuid, uuid) from public, anon, a
 
 -- The parent who started a commute invites a family (from the nearby list, a name search, or Scata's suggestions).
 -- The family joins once they accept. A family that already asked to join goes straight in.
+-- Two families who invite each other don't end up with crossing invites: the second invite accepts the first one.
+-- Returns 'invited', 'added' (they'd asked to join, so they're in) or 'joined' (they'd invited me, so I'm in theirs).
+drop function if exists public.invite_to_group(uuid, uuid, text);
 create or replace function public.invite_to_group(p_group uuid, p_target uuid, p_source text default 'invite')
-returns void language plpgsql security definer set search_path = public as $$
-declare g commute_groups; m group_members; me profiles; why text;
+returns text language plpgsql security definer set search_path = public as $$
+declare g commute_groups; m group_members; me profiles; why text; theirs uuid;
 begin
   select * into g from commute_groups where id = p_group;
   if g.id is null or g.owner_id <> auth.uid() then raise exception 'Only the family who started the run can invite families'; end if;
@@ -827,19 +830,28 @@ begin
   if p_source not in ('invite', 'suggested') then p_source := 'invite'; end if;
   if not exists (select 1 from commutes where parent_id = p_target and hub_id = g.hub_id and accepted_terms) then raise exception 'That family isn''t available to invite'; end if;
   select * into m from group_members where group_id = p_group and parent_id = p_target;
-  if m.status = 'accepted' then return; end if;
+  if m.status = 'accepted' then return 'added'; end if;
+  select x.group_id into theirs from group_members x join commute_groups o on o.id = x.group_id
+   where o.hub_id = g.hub_id and o.owner_id = p_target and x.parent_id = auth.uid() and x.status = 'pending' and x.group_ok and not x.family_ok
+     and legs_of(o.covers) && legs_of(g.covers) limit 1;
+  if theirs is not null then
+    update group_members set family_ok = true where group_id = theirs and parent_id = auth.uid();
+    perform complete_join(theirs, auth.uid());
+    return 'joined';
+  end if;
   if not legs_of(g.covers) <@ free_legs(g.hub_id, p_target) then raise exception 'That family is already in another run for these.'; end if;
   why := group_fit(p_group, p_target);
   if why is not null then raise exception '%', why; end if;
   if m.status = 'pending' and m.family_ok then
     update group_members set group_ok = true where group_id = p_group and parent_id = p_target;
     perform complete_join(p_group, p_target);
-    return;
+    return 'added';
   end if;
   select * into me from profiles where id = auth.uid();
   insert into group_members (group_id, parent_id, status, group_ok, family_ok, source) values (p_group, p_target, 'pending', true, false, p_source)
     on conflict (group_id, parent_id) do update set status = 'pending', group_ok = true, family_ok = false, source = excluded.source, created_at = now();
   perform notify(p_target, 'invite', me.first_name || ' ' || me.last_name || ' invited you to share ' || trip_word(g.hub_id) || covers_word(g) || '.');
+  return 'invited';
 end $$;
 
 -- Kept so the older app keeps working: invites into the commute I started here, starting one if I haven't.
@@ -880,7 +892,7 @@ end $$;
 -- A family asks to join a commute Scata suggested, or one a friend sent them a link to. The parent who started it approves.
 create or replace function public.ask_to_join(p_group uuid, p_source text default 'suggested')
 returns void language plpgsql security definer set search_path = public as $$
-declare g commute_groups; m group_members; me profiles; why text;
+declare g commute_groups; m group_members; theirs group_members; me profiles; why text;
 begin
   select * into g from commute_groups where id = p_group;
   if g.id is null then raise exception 'That run no longer exists'; end if;
@@ -890,6 +902,17 @@ begin
   select * into m from group_members where group_id = p_group and parent_id = auth.uid();
   if m.status = 'accepted' then return; end if;
   if m.status = 'declined' then raise exception 'That run can’t take you. Try another suggestion.'; end if;
+  -- They've already asked to join my run (or I've invited them) for the same trips: it's the same match from both
+  -- sides, so they come into my run rather than leaving two requests crossing.
+  select x.* into theirs from group_members x join commute_groups o on o.id = x.group_id
+   where o.hub_id = g.hub_id and o.owner_id = auth.uid() and x.parent_id = g.owner_id and x.status = 'pending'
+     and legs_of(o.covers) && legs_of(g.covers) limit 1;
+  if theirs.group_id is not null and legs_of((select covers from commute_groups where id = theirs.group_id)) <@ free_legs(g.hub_id, g.owner_id)
+     and group_fit(theirs.group_id, g.owner_id) is null then
+    update group_members set group_ok = true, family_ok = true where group_id = theirs.group_id and parent_id = g.owner_id;
+    perform complete_join(theirs.group_id, g.owner_id);
+    return;
+  end if;
   if not legs_of(g.covers) <@ free_legs(g.hub_id, auth.uid()) then raise exception 'You’re already in another run here for these. Leave it first.'; end if;
   why := group_fit(p_group, auth.uid());
   if why is not null then raise exception '%', why; end if;
@@ -1108,6 +1131,8 @@ end $$;
 -- owes most (owed minus done, carried over from earlier weeks). Nobody gets a day they said they can't do, or two trips
 -- at the same time in different commutes, unless there's no one else. Walking, cycling and bus groups with more than
 -- 6 children get two adults on each trip. A single trip (a sports club group with a date) only has a rota in its own week.
+-- On a single trip nobody is ever given a trip they said they can't do: that trip is left without a driver until a family
+-- who can do it joins, and each call fills in any trip that's still missing one.
 create or replace function public.build_rota(p_group uuid, p_week date)
 returns setof public.rota_slots language plpgsql security definer set search_path = public as $$
 declare g commute_groups; members uuid[]; bal numeric[]; cnt int[]; lastday int[]; n int; d int; i int; l int; best int; pass int;
@@ -1118,14 +1143,22 @@ begin
   select * into g from commute_groups where id = p_group;
   select h.trip_date into td from hubs h where h.id = g.hub_id and h.kind = 'sport';
   if td is not null and wk <> date_trunc('week', td)::date then return; end if;
-  if not exists (select 1 from rota_slots where group_id = p_group and week_start = wk) then
+  if td is not null or not exists (select 1 from rota_slots where group_id = p_group and week_start = wk) then
     select array_agg(pid order by pid) into members from (
       select g.owner_id pid union select parent_id from group_members where group_id = p_group and status = 'accepted') x;
-    if coalesce(array_length(members, 1), 0) < 2 then raise exception 'Invite at least one family who accepts before building a rota'; end if;
+    if coalesce(array_length(members, 1), 0) < 2 then
+      if td is not null and exists (select 1 from rota_slots where group_id = p_group and week_start = wk) then
+        return query select * from rota_slots where group_id = p_group and week_start = wk order by day, kind, lead; return;
+      end if;
+      raise exception 'Invite at least one family who accepts before building a rota';
+    end if;
     -- Families who aren't travelling (or have no room in their car) get lifts, so they don't take a turn.
     select array_agg(m order by m) into members from unnest(members) m where drives(m, g.hub_id, g.mode);
     n := coalesce(array_length(members, 1), 0);
-    if n < 1 then raise exception 'Nobody in this run is driving yet'; end if;
+    if n < 1 then
+      if td is not null then return query select * from rota_slots where group_id = p_group and week_start = wk order by day, kind, lead; return; end if;
+      raise exception 'Nobody in this run is driving yet';
+    end if;
     select array_agg(x order by x) into ds from (select distinct unnest(h.days) x from hubs h where h.id = g.hub_id) y;
     legs := legs_of(g.covers);
     leads := case when g.mode <> 'car' and (select sum(kids_of(m)) from unnest(members) m) > 6 then 2 else 1 end;
@@ -1137,12 +1170,14 @@ begin
       owed := owed + coalesce((select sum(c)::numeric / n from (select count(*) c from rota_slots s where s.group_id = p_group and s.week_start < wk
                                  and not exists (select 1 from rota_shares r where r.group_id = p_group and r.week_start = s.week_start) group by s.week_start) y), 0);
       select count(*) into done from rota_slots where group_id = p_group and parent_id = members[i] and week_start < wk;
-      bal := bal || (owed - done + total::numeric / n); cnt := cnt || 0; lastday := lastday || -1;
+      bal := bal || (owed - done + total::numeric / n);
+      cnt := cnt || (select count(*)::int from rota_slots where group_id = p_group and week_start = wk and parent_id = members[i]); lastday := lastday || -1;
     end loop;
     foreach d in array ds loop
       foreach k in array legs loop
-        taken := array[]::uuid[];
+        select coalesce(array_agg(parent_id), array[]::uuid[]) into taken from rota_slots where group_id = p_group and week_start = wk and day = d and kind = k;
         for l in 1..leads loop
+          continue when exists (select 1 from rota_slots where group_id = p_group and week_start = wk and day = d and kind = k and lead = l);
           best := null;
           -- Pass 1 respects days people can't do and trips in other commutes. Pass 2 drops the "can't do" days, pass 3 the clashes.
           for pass in 1..3 loop
@@ -1159,7 +1194,9 @@ begin
               if best is null or score > best_score then best := i; best_score := score; end if;
             end loop;
             exit when best is not null;
+            exit when td is not null;
           end loop;
+          continue when best is null;
           insert into rota_slots (group_id, week_start, day, kind, lead, parent_id) values (p_group, wk, d, k, l, members[best]);
           taken := taken || members[best]; cnt[best] := cnt[best] + 1; lastday[best] := d;
         end loop;

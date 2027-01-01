@@ -56,8 +56,9 @@ button { cursor: pointer; }
 .phone { width: 100%; max-width: 440px; min-height: 100%; background: var(--bg); display: flex; flex-direction: column; position: relative; }
 @media (min-width: 480px) { #app { padding-block: 24px; } .phone { min-height: calc(100vh - 48px); border-radius: 28px; box-shadow: var(--shadow); overflow: hidden; } }
 
-.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-.backrow { padding: 2px max(16px, env(safe-area-inset-left, 0px)) 0; margin-bottom: -10px; }
+.top { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); display: grid; grid-template-columns: 84px 1fr 84px; align-items: center; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.top .left { display: flex; align-items: center; gap: 4px; }
+.top > .iconbtn:last-child { justify-self: end; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
 .iconbtn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; display: grid; place-items: center; position: relative; }
 .iconbtn:hover { background: var(--surface); }
@@ -115,6 +116,8 @@ h3 { font-size: 17px; margin: 0; font-weight: 700; text-wrap: balance; }
 .field .hint { font-size: 12px; color: var(--ink-3); padding-left: 2px; }
 .field .err { font-size: 12px; color: var(--red); padding-left: 2px; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.grid2 > * { min-width: 0; }
+input[type=date] { min-width: 0; max-width: 100%; }
 .form { display: grid; gap: 18px; }
 .check { display: flex; gap: 10px; align-items: center; font-weight: 600; }
 .check input { width: 20px; height: 20px; accent-color: var(--green); }
@@ -805,13 +808,13 @@ function App() {
 
   return html`<div class="phone">
     ${showTop ? html`<header class="top">
-      <button class="iconbtn" aria-label="Open menu" onClick=${() => setDrawer(true)}>${I.menu}</button>
+      <div class="left"><button class="iconbtn" aria-label="Open menu" onClick=${() => setDrawer(true)}>${I.menu}</button>
+      ${BACK_ROUTES.includes(r) && hist.current.length && hist.current[hist.current.length - 1] !== r ? html`<button class="iconbtn" aria-label="Back" onClick=${back}>${I.back}</button>` : ''}</div>
       <${Logo} plus=${d.profile.plus} />
       <button class="iconbtn" aria-label=${`Notifications, ${unread} unread`} onClick=${() => go('notifications')}>
         <${Avatar} name=${meName} size="sm" />${unread ? html`<span class="badge">${unread}</span>` : ''}
       </button>
     </header>` : ''}
-    ${showTop && BACK_ROUTES.includes(r) && hist.current.length && hist.current[hist.current.length - 1] !== r ? html`<div class="backrow"><button class="iconbtn" aria-label="Back" onClick=${back}>${I.back}</button></div>` : ''}
     <${Screen} a=${{ ...a, route: r }} />
     ${drawer ? html`<${Drawer} a=${{ ...a, route: r }} meName=${meName} close=${() => setDrawer(false)} />` : ''}
     ${toast ? html`<div class="toast" role="status">${toast}</div>` : ''}
@@ -874,15 +877,29 @@ function Login({ a }) {
   </main>`;
 }
 
+// What Scata is and the safety terms, accepted once when you create your account.
+function TermsCard() {
+  return html`<div class="card" style="gap:14px">
+        <h3 class="center">How Scata works</h3>
+        <p style="margin:0">Scata shares the load of the school and club commute by sharing rides between families. We’re all going in the same direction!</p>
+        <h3 class="center" style="margin-top:4px">Safety is our priority</h3>
+        ${[[I.parent, 'You choose the families your children travel with, and you’re responsible for that choice. The school or team isn’t.'],
+           [I.shield, 'When you’re doing the run, you travel with your own child and look after every child with you for the whole journey.'],
+           [I.car, 'When you drive, your car is roadworthy and insured, and you have a full driving licence.']].map(([ico, t]) => html`<div class="feature" style="gap:14px"><span style="width:36px;height:36px;border-radius:50%;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;flex:none">${ico}</span><span>${t}</span></div>`)}
+        <p class="center" style="margin:0"><a href="terms.html" target="_blank" rel="noopener">Read the full terms of use, safety and privacy policy</a></p>
+      </div>`;
+}
+
 function Register({ a }) {
   const [f, setF] = useState({ email: '', pw: '', pw2: '' });
   const [tried, setTried] = useState(false);
   const [err, setErr] = useState('');
+  const [terms, setTerms] = useState(false);
   const errs = { email: !emailOk(f.email) ? 'Enter an email address like name@example.ie' : '', pw: f.pw.length < 8 ? 'Use at least 8 characters' : '', pw2: f.pw2 !== f.pw ? 'The passwords don’t match' : '' };
   const ok = !errs.email && !errs.pw && !errs.pw2;
   const submit = async (e) => {
-    e.preventDefault(); setTried(true); setErr(''); if (!ok) return;
-    const { data, error } = await sb.auth.signUp({ email: f.email.trim(), password: f.pw, options: { emailRedirectTo: initialCode ? `${SITE}?join=${encodeURIComponent(initialCode)}` : SITE } });
+    e.preventDefault(); setTried(true); setErr(''); if (!ok || !terms) return;
+    const { data, error } = await sb.auth.signUp({ email: f.email.trim(), password: f.pw, options: { data: { terms_at: new Date().toISOString() }, emailRedirectTo: initialCode ? `${SITE}?join=${encodeURIComponent(initialCode)}` : SITE } });
     if (error) { setErr(/registered/i.test(error.message) ? 'An account already uses this email. Sign in instead.' : error.message); return; }
     if (!data.session) a.go('checkEmail');
   };
@@ -893,10 +910,12 @@ function Register({ a }) {
       <${Field} id="reg-email" label="Email address" type="email" value=${f.email} onInput=${v => setF({ ...f, email: v })} err=${tried && errs.email} autocomplete="email" />
       <${Field} id="reg-pw" label="Password" type="password" value=${f.pw} onInput=${v => setF({ ...f, pw: v })} err=${tried && errs.pw} hint="At least 8 characters" autocomplete="new-password" />
       <${Field} id="reg-pw2" label="Confirm password" type="password" value=${f.pw2} onInput=${v => setF({ ...f, pw2: v })} err=${tried && errs.pw2} autocomplete="new-password" />
+      <label class="check" for="reg-terms"><input id="reg-terms" type="checkbox" checked=${terms} onChange=${e => setTerms(e.target.checked)} />I have read and accept the terms below</label>
+      ${tried && !terms ? html`<span class="err">Tick the box to accept the terms</span>` : ''}
       ${err ? html`<span class="err">${err}</span>` : ''}
       <button class="btn" type="submit">Create account</button>
     </form>
-    <p class="small muted center">By signing up you agree to the Scata terms of service and privacy policy.</p>
+    <${TermsCard} />
   </main>`;
 }
 
@@ -934,7 +953,7 @@ function NewPassword({ a }) {
   </main>`;
 }
 
-// Screens you reach from another one get a back arrow under the top bar.
+// Screens you reach from another one get a back arrow in the top bar, beside the menu.
 const BACK_ROUTES = ['joinHub', 'newHub', 'invite', 'hubProfile', 'reports', 'setup', 'calendar', 'trip', 'profile', 'commutes', 'newChild', 'notifications', 'plus', 'live', 'admin'];
 
 function BackBar({ a, to }) {
@@ -944,11 +963,12 @@ function BackBar({ a, to }) {
 function NameInfo({ a }) {
   const [f, setF] = useState({ first: '', last: '' });
   const [tried, setTried] = useState(false);
-  const [ok, setOk] = useState(false);
   const submit = async (e) => {
-    e.preventDefault(); setTried(true); if (!f.first.trim() || !f.last.trim() || !ok || a.busy) return;
+    e.preventDefault(); setTried(true); if (!f.first.trim() || !f.last.trim() || a.busy) return;
     await a.run(() => rpc('set_profile', { p_first: f.first, p_last: f.last }));
-    try { await q(sb.from('profiles').update({ terms_at: new Date().toISOString() }).eq('id', a.session.user.id)); } catch (e) {}
+    // The terms were accepted on Create your account.
+    const t = ((a.session.user || {}).user_metadata || {}).terms_at || new Date().toISOString();
+    try { await q(sb.from('profiles').update({ terms_at: t }).eq('id', a.session.user.id)); } catch (e) {}
     await a.reload({ land: true });
   };
   return html`<main class="screen" style="padding-top:20px">
@@ -960,19 +980,8 @@ function NameInfo({ a }) {
         <${Field} id="nm-last" label="Surname" value=${f.last} onInput=${v => setF({ ...f, last: v })} err=${tried && !f.last.trim() && 'Enter your surname'} autocomplete="family-name" />
       </div>
       <p class="small muted" style="margin:0">Families in your run see your first name. Admins of your school or team see your full name and email.</p>
-      <label class="check" for="nm-terms"><input id="nm-terms" type="checkbox" checked=${ok} onChange=${e => setOk(e.target.checked)} />I have read and accept the terms below</label>
-      ${tried && !ok ? html`<span class="err">Tick the box to accept the terms</span>` : ''}
       <button class="btn" type="submit" disabled=${a.busy}>Continue</button>
     </form>
-    <div class="card" style="gap:14px">
-        <h3 class="center">How Scata works</h3>
-        <p style="margin:0">Scata shares the load of the school and club commute by sharing rides between families. We’re all going in the same direction!</p>
-        <h3 class="center" style="margin-top:4px">Safety is our priority</h3>
-        ${[[I.parent, 'You choose the families your children travel with, and you’re responsible for that choice. The school or team isn’t.'],
-           [I.shield, 'When you’re doing the run, you travel with your own child and look after every child with you for the whole journey.'],
-           [I.car, 'When you drive, your car is roadworthy and insured, and you have a full driving licence.']].map(([ico, t]) => html`<div class="feature" style="gap:14px"><span style="width:36px;height:36px;border-radius:50%;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;flex:none">${ico}</span><span>${t}</span></div>`)}
-        <p class="center" style="margin:0"><a href="terms.html" target="_blank" rel="noopener">Read the full terms of use, safety and privacy policy</a></p>
-      </div>
     <button class="link u center" onClick=${signOut}>Sign out</button>
   </main>`;
 }
@@ -1136,7 +1145,10 @@ function InviteFamilies({ a }) {
   const [sending, setSending] = useState(false);
   const msg = `Join ${a.hub.name} on Scata, so we can share the ${k.run}. Tap here to join: ${link}`;
   const setPolicy = async (v) => { if (v === a.hub.join_policy) return; await a.run(() => q(sb.from('hubs').update({ join_policy: v }).eq('id', a.hub.id)), 'Saved'); await a.reload(); };
-  const copy = () => navigator.clipboard.writeText(msg).then(() => a.say('Message copied'), () => { const el = document.getElementById('invite-msg'); const r = document.createRange(); r.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); a.say('Link selected. Copy it from here.'); });
+  // A fuller version for email, which opens in the person's own email app.
+  const when = isTrip(a.hub) && a.hub.trip_date ? ` on ${tripWhen(a.hub)}` : '';
+  const mailBody = `Hello,\n\nI’ve set up ${a.hub.name} on Scata so we can share the ${k.run}${when}.\n\nOn Scata, each family says whether they’re travelling and how many children they can take. Scata then puts families on the same route together and shares out ${isTrip(a.hub) ? 'the trip there and the trip home' : 'the drop-offs and pick-ups'} fairly.\n\nTap here to join: ${link}\n\nThanks,\n${a.profile.first_name}`;
+  const mailHref = `mailto:?subject=${encodeURIComponent('Join ' + a.hub.name + ' on Scata')}&body=${encodeURIComponent(mailBody)}`;
   const add = async (e) => {
     e.preventDefault();
     const list = emails.split(/[\s,;]+/).filter(Boolean);
@@ -1171,12 +1183,12 @@ function InviteFamilies({ a }) {
     </div>
     <div class="card">
       <h3>Send the invite</h3>
-      <p class="muted small" style="margin:0">Send it on WhatsApp or by text to families you know. This is the message they get:</p>
+      <p class="muted small" style="margin:0">Send it on WhatsApp, by text or by email to families you know. This is the message they get:</p>
       <div class="copybox" style="display:block"><p id="invite-msg" style="margin:0;white-space:pre-wrap">${msg}</p></div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
         <a class="btn green sm" style="text-decoration:none;display:grid;place-items:center" href=${`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">WhatsApp</a>
         <a class="btn sm ghost" style="text-decoration:none;display:grid;place-items:center" href=${`sms:?&body=${encodeURIComponent(msg)}`}>Text</a>
-        <button class="btn sm ghost" onClick=${copy}>Copy</button>
+        <a class="btn sm ghost" style="text-decoration:none;display:grid;place-items:center" href=${mailHref}>Email</a>
       </div>
     </div>
     <form class="card" onSubmit=${add}>
@@ -1488,7 +1500,8 @@ function AdminHubs({ a, hubs, reload }) {
 function Hello({ a, title, times }) { return html`<div class="hello"><h1>${title || `Hi, ${a.profile.first_name}!`}</h1><p>${a.hub ? a.hub.name : ''}${a.hub && isTrip(a.hub) && a.hub.trip_date ? ` · ${tripWhen(a.hub)}` : ''}${a.hub && times ? html`<br/>${isTrip(a.hub) ? 'Arrive' : a.kind.legs.drop[0].toUpperCase() + a.kind.legs.drop.slice(1)} <b>${legTime(a.hub, 'drop')}</b> · ${isTrip(a.hub) ? 'Leave' : a.kind.legs.pick[0].toUpperCase() + a.kind.legs.pick.slice(1)} <b>${legTime(a.hub, 'pick')}</b>` : ''}</p></div>`; }
 
 function Setup({ a }) {
-  const [c, setC] = useState({ ...a.commute, cant_drop: a.commute.cant_drop || [], cant_pick: a.commute.cant_pick || [] });
+  // A family setting up for the first time starts at 1 seat for other children.
+  const [c, setC] = useState({ ...a.commute, seats: a.commute.accepted_terms ? a.commute.seats : 1, cant_drop: a.commute.cant_drop || [], cant_pick: a.commute.cant_pick || [] });
   // New to this group? Start from how the family travels in their other groups.
   useEffect(() => { if (a.commute.home) return;
     q(sb.from('commutes').select('home, mode, seats').eq('parent_id', a.uid).neq('hub_id', a.hub.id).not('home', 'is', null).limit(1))
@@ -1695,7 +1708,9 @@ function FillSeats({ a, g, wide, setWide, showSugg = true }) {
     return () => clearTimeout(t);
   }, [q2, g.id, key]);
   const invite = async (p, source) => {
-    try { await a.run(() => rpc('invite_to_group', { p_group: g.id, p_target: p.parent_id, p_source: source }), `Invite sent to ${p.first_name}`); } catch (e) { return; }
+    let r; try { r = await a.run(() => rpc('invite_to_group', { p_group: g.id, p_target: p.parent_id, p_source: source })); } catch (e) { return; }
+    // If they'd already invited us, the two invites meet: we join their run instead of sending a second one.
+    a.say(r === 'joined' ? `${p.first_name} had already invited you, so you’re now in ${p.first_name}’s run` : r === 'added' ? `${p.first_name} is in your run` : `Invite sent to ${p.first_name}`);
     await a.reload();
   };
   const status = (s) => s === 'accepted' ? html`<span class="status accepted">✓ In</span>` : s === 'pending' ? html`<span class="status pending">Pending</span>` : s === 'declined' ? html`<span class="status declined">Declined</span>` : null;
@@ -1922,6 +1937,9 @@ function Calendar({ a }) {
               <button class="pill violet" onClick=${e => { e.stopPropagation(); setSwapFrom(slot.id); }}>Swap</button>`
               : !slot.confirmed && !swapFrom ? html`<button class="pill out" onClick=${async e => { e.stopPropagation(); await a.run(() => rpc('nudge_slot', { p_slot: slot.id }), `Asked ${who(slot.parent_id)} to confirm`); }}>Request update</button>` : ''}</div>`}
           </div>`; })}
+        ${single ? LEGS(((a.groups || []).find(g => g.id === a.gid) || {}).covers).filter(k => !slots.some(x => x.day === i && x.kind === k)).map(k => html`<div class="cal-slot">
+          <div class="cal-who"><span class="small" style="min-width:92px"><b>${legName(a.hub, k)[0].toUpperCase() + legName(a.hub, k).slice(1)}</b><br/>${times[k]}</span><span class="dot amber"></span><span style="white-space:nowrap">No driver yet</span></div>
+        </div>`) : ''}
       </div>`) : ''}
     </div>
     <div class="card note">
@@ -2170,17 +2188,20 @@ function Notifications({ a }) {
     if (h && h.commuting) return n.kind === 'joined' ? 'setup' : 'manage';
     return h ? 'hubOverview' : null; };
   const openN = (n) => { const t = target(n); if (!t) return; if (n.hub_id && hubOf(n)) openHub(n, t); else a.go(t); };
+  // An invite that's still open shows once, as the card with Accept and Decline, not again as a plain notification.
+  const cards = a.commuting ? (a.groups || []).filter(g => !g.mine && g.status === 'pending' && !g.family_ok).map(g => { const o = ownerOf(a, g.id); return `${o.first_name} ${o.last_name} invited you`; }) : [];
+  const list = (a.notifications || []).filter(n => !(n.kind === 'invite' && cards.some(t => String(n.body || '').startsWith(t))));
   return html`<main class="screen">
     <div><h2 class="title">Notifications</h2></div>
     ${a.commuting ? html`<${PendingInvites} a=${a} />` : ''}
     <${SwapRequests} a=${a} onDone=${() => a.reload()} />
-    <div class="stack" style="gap:4px">${(a.notifications || []).map(n => html`<div class=${'notif' + (n.read ? '' : ' unread')}><span class="ico">${icon[n.kind] || I.bell}</span><div class="grow"><div role=${target(n) ? 'button' : null} tabindex=${target(n) ? 0 : null} style=${target(n) ? 'cursor:pointer' : ''} onClick=${() => openN(n)} onKeyDown=${e => { if (e.key === 'Enter') openN(n); }}><div>${n.body}</div><div class="small muted">${ago(n.created_at)}${target(n) ? ' · tap to open' : ''}</div></div>
+    <div class="stack" style="gap:4px">${list.map(n => html`<div class=${'notif' + (n.read ? '' : ' unread')}><span class="ico">${icon[n.kind] || I.bell}</span><div class="grow"><div role=${target(n) ? 'button' : null} tabindex=${target(n) ? 0 : null} style=${target(n) ? 'cursor:pointer' : ''} onClick=${() => openN(n)} onKeyDown=${e => { if (e.key === 'Enter') openN(n); }}><div>${n.body}</div><div class="small muted">${ago(n.created_at)}${target(n) ? ' · tap to open' : ''}</div></div>
       ${n.kind === 'confirm' && n.slot_id || (['rota', 'swap', 'confirm'].includes(n.kind) && toRota) ? html`<div class="row" style="gap:6px;margin-top:6px">${n.kind === 'confirm' && n.slot_id ? (done[n.id] ? html`<span class="status accepted small">Confirmed</span>` : html`<button class="pill" disabled=${a.busy} onClick=${() => confirmSlot(n)}>Confirm</button>`) : ''}${toRota ? html`<button class="pill out" onClick=${() => a.go('calendar')}>Open the rota</button>` : ''}</div>` : ''}
       ${n.kind === 'join' && hubOf(n) && hubOf(n).role === 'admin' ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill" onClick=${() => openHub(n, 'hubProfile')}>Review requests</button></div>` : ''}
       ${['invite', 'match'].includes(n.kind) && hubOf(n) && hubOf(n).commuting ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill out" onClick=${() => hubOf(n) ? openHub(n, 'manage') : a.go('manage')}>Open My run</button></div>` : ''}
       ${n.kind === 'joined' && hubOf(n) ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill" onClick=${() => openHub(n, hubOf(n).commuting ? 'setup' : 'hubOverview')}>Set up my run</button></div>` : ''}
     </div></div>`)}</div>
-    ${!(a.notifications || []).length ? html`<p class="muted center">You’re all caught up.</p>` : ''}
+    ${!list.length && !cards.length ? html`<p class="muted center">You’re all caught up.</p>` : ''}
   </main>`;
 }
 
