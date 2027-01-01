@@ -1000,8 +1000,10 @@ begin
   perform notify_hub(p_parent, 'invite', h.name || ' suggested you share ' || trip_word(h.id) || covers_word(g) || ' with ' || owner || '’s run. Accept or decline in My run.', h.id);
 end $$;
 
--- Families Scata suggests to fill a commute's spare places: same travel mode, close to someone already in it,
--- on the same route, free for these trips, and within the size limits. First name, children and rough distance only.
+-- Families who could fill a run's spare places: everyone at the school or team who travels the same way (or isn't
+-- travelling), is free for these trips and would fit, with how far they are from the run and how many minutes
+-- collecting them adds to the drive. Least extra driving first. First name, children and rough distance only.
+-- p_wide is no longer used: every family is listed, so the person driving can judge the detour.
 create or replace function public.suggest_families(p_group uuid, p_wide boolean default false)
 returns table (parent_id uuid, first_name text, kids int, km numeric, detour_min int)
 language sql stable security definer set search_path = public as $$
@@ -1016,12 +1018,10 @@ language sql stable security definer set search_path = public as $$
                    and not exists (select 1 from group_members m where m.group_id = p_group and m.parent_id = c.parent_id))
   select cand.parent_id, p.first_name, kids_of(cand.parent_id), round(cand.d::numeric, 1), detour_min(o.lat, o.lng, cand.lat, cand.lng, h.lat, h.lng)
     from cand join profiles p on p.id = cand.parent_id, g, h, o
-   where cand.d <= match_km(g.hub_id, g.mode, p_wide)
-     and on_route(o.lat, o.lng, cand.lat, cand.lng, h.lat, h.lng, g.mode, p_wide)
-     and legs_of(g.covers) <@ free_legs(g.hub_id, cand.parent_id)
+   where legs_of(g.covers) <@ free_legs(g.hub_id, cand.parent_id)
      and group_fit(p_group, cand.parent_id) is null
-   order by cand.d
-   limit 10
+   order by detour_min(o.lat, o.lng, cand.lat, cand.lng, h.lat, h.lng) nulls last, cand.d
+   limit 30
 $$;
 
 -- Commutes with room that Scata suggests to a family looking for one (for trips they don't share yet).
@@ -1146,12 +1146,7 @@ begin
   if td is not null or not exists (select 1 from rota_slots where group_id = p_group and week_start = wk) then
     select array_agg(pid order by pid) into members from (
       select g.owner_id pid union select parent_id from group_members where group_id = p_group and status = 'accepted') x;
-    if coalesce(array_length(members, 1), 0) < 2 then
-      if td is not null and exists (select 1 from rota_slots where group_id = p_group and week_start = wk) then
-        return query select * from rota_slots where group_id = p_group and week_start = wk order by day, kind, lead; return;
-      end if;
-      raise exception 'Invite at least one family who accepts before building a rota';
-    end if;
+    -- A family on their own still has a rota: they're doing the trips, and others may join later.
     -- Families who aren't travelling (or have no room in their car) get lifts, so they don't take a turn.
     select array_agg(m order by m) into members from unnest(members) m where drives(m, g.hub_id, g.mode);
     n := coalesce(array_length(members, 1), 0);

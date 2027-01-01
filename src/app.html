@@ -1135,6 +1135,17 @@ function HubOverview({ a }) {
   </main>`;
 }
 
+// WhatsApp, Text and Email buttons for an invite message. Email gets a fuller version.
+function ShareButtons({ msg, subject, mailBody }) {
+  const b = 'text-decoration:none;display:grid;place-items:center';
+  return html`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+    <a class="btn green sm" style=${b} href=${`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">WhatsApp</a>
+    <a class="btn sm ghost" style=${b} href=${`sms:?&body=${encodeURIComponent(msg)}`}>Text</a>
+    <a class="btn sm ghost" style=${b} href=${`mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(mailBody || msg)}`}>Email</a>
+  </div>`;
+}
+const howScata = (a) => `On Scata, each family says whether they’re travelling and how many children they can take. Scata then puts families on the same route together and shares out ${isTrip(a.hub) ? 'the trip there and the trip home' : 'the drop-offs and pick-ups'} fairly.`;
+
 function InviteFamilies({ a }) {
   const link = inviteLink(a);
   const k = a.kind;
@@ -1143,12 +1154,11 @@ function InviteFamilies({ a }) {
   const [mailto, setMailto] = useState('');
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
-  const msg = `Join ${a.hub.name} on Scata, so we can share the ${k.run}. Tap here to join: ${link}`;
+  const msg = `You’ve been invited by ${a.profile.first_name} to join the ${a.hub.name} ${k.run} on Scata. Tap here to join: ${link}`;
   const setPolicy = async (v) => { if (v === a.hub.join_policy) return; await a.run(() => q(sb.from('hubs').update({ join_policy: v }).eq('id', a.hub.id)), 'Saved'); await a.reload(); };
   // A fuller version for email, which opens in the person's own email app.
   const when = isTrip(a.hub) && a.hub.trip_date ? ` on ${tripWhen(a.hub)}` : '';
-  const mailBody = `Hello,\n\nI’ve set up ${a.hub.name} on Scata so we can share the ${k.run}${when}.\n\nOn Scata, each family says whether they’re travelling and how many children they can take. Scata then puts families on the same route together and shares out ${isTrip(a.hub) ? 'the trip there and the trip home' : 'the drop-offs and pick-ups'} fairly.\n\nTap here to join: ${link}\n\nThanks,\n${a.profile.first_name}`;
-  const mailHref = `mailto:?subject=${encodeURIComponent('Join ' + a.hub.name + ' on Scata')}&body=${encodeURIComponent(mailBody)}`;
+  const mailBody = `Hello,\n\nYou’ve been invited by ${a.profile.first_name} to join the ${a.hub.name} ${k.run}${when} on Scata.\n\n${howScata(a)}\n\nTap here to join: ${link}\n\nThanks,\n${a.profile.first_name}`;
   const add = async (e) => {
     e.preventDefault();
     const list = emails.split(/[\s,;]+/).filter(Boolean);
@@ -1185,20 +1195,16 @@ function InviteFamilies({ a }) {
       <h3>Send the invite</h3>
       <p class="muted small" style="margin:0">Send it on WhatsApp, by text or by email to families you know. This is the message they get:</p>
       <div class="copybox" style="display:block"><p id="invite-msg" style="margin:0;white-space:pre-wrap">${msg}</p></div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-        <a class="btn green sm" style="text-decoration:none;display:grid;place-items:center" href=${`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">WhatsApp</a>
-        <a class="btn sm ghost" style="text-decoration:none;display:grid;place-items:center" href=${`sms:?&body=${encodeURIComponent(msg)}`}>Text</a>
-        <a class="btn sm ghost" style="text-decoration:none;display:grid;place-items:center" href=${mailHref}>Email</a>
-      </div>
+      <${ShareButtons} msg=${msg} subject=${`Join the ${a.hub.name} ${k.run} on Scata`} mailBody=${mailBody} />
     </div>
-    <form class="card" onSubmit=${add}>
-      <h3>Invite by email</h3>
-      <p class="muted" style="margin:0">We’ll email each person an invite with your link. They join with the email address you enter here.</p>
+    ${a.hub.join_policy === 'invite' ? html`<form class="card" onSubmit=${add}>
+      <h3>Who’s invited</h3>
+      <p class="muted" style="margin:0">${a.hub.name} is invite only, so only these email addresses can join. We’ll email each one the invite.</p>
       <${Field} id="inv-emails" label="Email addresses" value=${emails} onInput=${v => { setEmails(v); setErr(''); setNote(''); }} hint="Separate several addresses with commas" err=${err} />
       <button class="btn" type="submit" disabled=${a.busy || sending}>${sending ? 'Sending…' : 'Send invites'}</button>
       ${note ? html`<p class="small" role="status" style="margin:0">${note}</p>` : ''}
       ${mailto ? html`<a class="maplink" href=${mailto}>${I.mail}Open my email with the invite written</a><p class="demo-note" style="margin:0">This opens your own email app with everyone in BCC. Check it and press send.</p>` : ''}
-    </form>
+    </form>` : ''}
     <${Action} onClick=${() => a.go('hubProfile')}>See who has joined<//>
   </main>`;
 }
@@ -1719,18 +1725,19 @@ function FillSeats({ a, g, wide, setWide, showSugg = true }) {
   return html`
     ${showSugg ? html`
     <div class="card" style="gap:12px">
-      <div><h3>Fill your spare ${g.mode === 'car' ? 'seats' : 'places'}</h3><p class="muted small" style="margin:4px 0 0">${g.mode === 'car' ? plural(sp.spare, 'seat', 'seats') : plural(sp.spare, 'place', 'places')} free. These families are on your route. Invite them into your run.</p></div>
+      <div><h3>Fill your spare ${g.mode === 'car' ? 'seats' : 'places'}</h3><p class="muted small" style="margin:4px 0 0">${g.mode === 'car' ? plural(sp.spare, 'seat', 'seats') : plural(sp.spare, 'place', 'places')} free. ${g.mode === 'car' ? 'Families who need a seat, with how much each one adds to your drive.' : 'Families who travel the same way, nearest first.'}</p></div>
       ${sugg === null ? html`<p class="muted small" style="margin:0">Looking…</p>` : ''}
-      ${sugg && !sugg.length ? html`<p class="small" style="margin:0">No families on your route have room to join yet. We’ll tell you when one signs up.${a.commute.lat == null ? ' We couldn’t place your home on the map, so add your Eircode under Change my details.' : ''}</p>` : ''}
+      ${sugg && !sugg.length ? html`<p class="small muted" style="margin:0">Nobody else needs a seat yet. New families show here as they join.</p>` : ''}
+      ${a.commute.lat == null ? html`<p class="small" style="margin:0">We couldn’t place your home on the map, so add your Eircode under Change my details to see how far each family is.</p>` : ''}
       ${(sugg || []).map(p => html`<div class="person">
         <${Avatar} name=${p.first_name} />
-        <div class="grow"><b>${p.first_name}</b><div class="muted small">${plural(p.kids, 'child', 'children')} · ${p.km} km from your run${g.mode === 'car' && p.detour_min != null ? ` · about ${p.detour_min} min extra` : ''}</div></div>
+        <div class="grow"><b>${p.first_name}</b><div class="muted small">${plural(p.kids, 'child', 'children')}</div></div>
+        <div class="stack" style="gap:0;align-items:flex-end;text-align:right;margin-right:6px">${g.mode === 'car' && p.detour_min != null ? html`<b>+${p.detour_min} min</b>` : ''}<span class="muted small">${p.km} km away</span></div>
         <button class="btn sm ghost" disabled=${a.busy} onClick=${() => invite(p, 'suggested')}>Invite</button>
       </div>`)}
-      <${MatchNote} a=${a} mode=${g.mode} wide=${wide} setWide=${setWide} />
     </div>` : ''}
     <div class="card" style="gap:12px">
-      <div><h3>Invite ${a.kind.mates}</h3><p class="muted small" style="margin:4px 0 0">Find a ${a.kind.mate} by name, or send a link to one who isn’t on Scata yet.</p></div>
+      <div><h3>Invite ${a.kind.mates}</h3><p class="muted small" style="margin:4px 0 0">Find a ${a.kind.mate} on Scata by name.</p></div>
       <div class="search" style="border:1px solid var(--line);border-radius:12px">${I.search}<input placeholder="Type a name…" aria-label="Search families by name" value=${q2} onInput=${e => setQ(e.target.value)} /></div>
       ${found && !found.length ? html`<p class="small muted" style="margin:0">No one at ${a.hub.name} matches “${q2.trim()}” yet. They may not have signed up yet, so try a friend link.</p>` : ''}
       ${(found || []).map(p => html`<div class="person">
@@ -1740,8 +1747,8 @@ function FillSeats({ a, g, wide, setWide, showSugg = true }) {
           ${p.mode !== g.mode ? html`<div class="small muted">They’ve said they’re ${MODE_NAME[p.mode].toLowerCase()}.</div>` : ''}</div>
         ${status(p.status) || (p.busy ? html`<span class="small muted" style="max-width:90px;text-align:right">Already sharing these ${legsWord(a.hub, legs)}</span>` : html`<button class="btn sm ghost" disabled=${a.busy} onClick=${() => invite(p, 'invite')}>Invite</button>`)}
       </div>`)}
-      <div><button class="btn sm ghost" onClick=${() => shareOrCopy(a, `Join my ${a.kind.run} to ${a.hub.name} on Scata`, friendLink(a, g.id))}>${I.mail}Send a friend link</button></div>
-      <p class="small muted" style="margin:0">Friends who join with your link still need your OK, so a forwarded link can’t add a stranger.${a.hub.join_policy === 'invite' ? ` ${a.hub.name} is invite only, so they also need an invite from it.` : a.hub.join_policy === 'approval' ? ` ${a.hub.name} approves new families first.` : ''}</p>
+      <p class="small muted" style="margin:0">Or send them a link. Anyone who joins with it still needs your OK, so a forwarded link can’t add a stranger.</p>
+      <${ShareButtons} msg=${`You’ve been invited by ${a.profile.first_name} to share the ${a.hub.name} ${a.kind.run} on Scata. Tap here to join: ${friendLink(a, g.id)}`} subject=${`Share the ${a.hub.name} ${a.kind.run} on Scata`} mailBody=${`Hello,\n\nYou’ve been invited by ${a.profile.first_name} to share the ${a.hub.name} ${a.kind.run}${isTrip(a.hub) && a.hub.trip_date ? ` on ${tripWhen(a.hub)}` : ''} on Scata.\n\n${howScata(a)}\n\nTap here to join: ${friendLink(a, g.id)}\n\nThanks,\n${a.profile.first_name}`} />
     </div>`;
 }
 
@@ -1809,7 +1816,11 @@ function Manage({ a }) {
     starting.current = true;
     rpc('start_group', { p_hub: a.hub.id, p_covers: 'both' }).then(async (ng) => { await a.reload(); a.setGid(ng.id); }, () => { starting.current = false; });
   }, [a.hub.id, needsOwn]);
-  const canRota = !!g && accepted.length > 1;
+  // A family travelling on their own still has their trips: others may join later.
+  const canRota = !!g && (accepted.length > 1 || a.commute.mode !== 'none');
+  const shared = !!g && accepted.length > 1;
+  // Driving with seats to spare: they fill their own run rather than join someone else's.
+  const hasRoom = !!g && spaceOf(accepted, g.mode).spare > 0;
   const sv = savings(a.commute.mode, Math.max(1, accepted.length), tripCount(a.hub));
   return html`<main class="screen">
     <${Hello} a=${a} />
@@ -1818,13 +1829,13 @@ function Manage({ a }) {
     ${canRota ? html`<${NextTripCard} a=${a} />` : ''}
     ${g ? html`<${CommuteCard} a=${a} g=${g} />` : ''}
     ${g && g.mine ? html`<${FillSeats} a=${a} g=${g} wide=${wide} setWide=${setWide} />` : ''}
-    ${solo ? html`<${FindCommute} a=${a} free=${LEGS(g.covers)} wide=${wide} setWide=${setWide} solo=${true} />` : ''}
+    ${solo && !hasRoom ? html`<${FindCommute} a=${a} free=${LEGS(g.covers)} wide=${wide} setWide=${setWide} solo=${true} />` : ''}
     ${free.length && !needsOwn ? html`<${FindCommute} a=${a} free=${free} wide=${wide} setWide=${setWide} />` : ''}
     ${needsOwn ? html`<p class="muted center">Setting up your run…</p>` : ''}
-    ${canRota && a.commute.mode !== 'none' ? html`<div class="center stack" style="gap:4px"><h3>Sharing the ${a.kind.run}</h3><span class="muted">could save you ${isTrip(a.hub) ? `on ${tripWhen(a.hub)}` : 'each year'}:</span></div>
+    ${shared && a.commute.mode !== 'none' ? html`<div class="center stack" style="gap:4px"><h3>Sharing the ${a.kind.run}</h3><span class="muted">could save you ${isTrip(a.hub) ? `on ${tripWhen(a.hub)}` : 'each year'}:</span></div>
     <div class="card"><${Stats} s=${sv} /></div>` : ''}
     <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn sm ghost" onClick=${() => a.go('setup')}>Change my details</button>${g && !g.mine ? html`<button class="btn sm ghost" disabled=${a.busy} onClick=${async () => { if (!confirm('Leave this run? Your slots from today on are removed, and the other families are told.')) return; await a.run(() => rpc('leave_group', { p_group: g.id }), 'You left the run'); await a.reload(); }}>Leave this run</button>` : ''}</div>
-    ${canRota ? html`<${Action} onClick=${() => a.go('calendar')}>See the rota<//>` : g ? html`<${Action} disabled=${true}>Waiting for a family to join<//>` : ''}
+    ${shared ? html`<${Action} onClick=${() => a.go('calendar')}>See the rota<//>` : canRota ? html`<${Action} onClick=${() => a.go('trip')}>${isTrip(a.hub) ? 'Go to my trip' : 'Go to my next trip'}<//>` : ''}
   </main>`;
 }
 function NextTripCard({ a }) {
