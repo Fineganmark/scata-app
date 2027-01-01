@@ -1787,7 +1787,6 @@ function FindCommute({ a, free, wide, setWide, solo }) {
 
 function Manage({ a }) {
   const [wide, setWide] = useState(false);
-  const [finding, setFinding] = useState(false);
   const g = (a.groups || []).find(x => x.id === a.gid && x.status === 'accepted');
   const accepted = g ? (a.people[g.id] || []).filter(p => p.status === 'accepted') : [];
   const free = freeLegs(a);
@@ -1808,9 +1807,8 @@ function Manage({ a }) {
     <${GroupPicker} a=${a} />
     ${canRota ? html`<${NextTripCard} a=${a} />` : ''}
     ${g ? html`<${CommuteCard} a=${a} g=${g} />` : ''}
-    ${solo ? html`<div><button class=${'btn' + (finding ? ' ghost' : '')} aria-expanded=${finding} onClick=${() => setFinding(!finding)}>${I.search}Find ${a.kind.mates} to share</button></div>` : ''}
-    ${solo && finding ? html`<${FindCommute} a=${a} free=${LEGS(g.covers)} wide=${wide} setWide=${setWide} solo=${true} />` : ''}
-    ${g && g.mine ? html`<${FillSeats} a=${a} g=${g} wide=${wide} setWide=${setWide} showSugg=${!solo || finding} />` : ''}
+    ${g && g.mine ? html`<${FillSeats} a=${a} g=${g} wide=${wide} setWide=${setWide} />` : ''}
+    ${solo ? html`<${FindCommute} a=${a} free=${LEGS(g.covers)} wide=${wide} setWide=${setWide} solo=${true} />` : ''}
     ${free.length && !needsOwn ? html`<${FindCommute} a=${a} free=${free} wide=${wide} setWide=${setWide} />` : ''}
     ${needsOwn ? html`<p class="muted center">Setting up your run…</p>` : ''}
     ${canRota ? html`<div class="center stack" style="gap:4px"><h3>Sharing the ${a.kind.run}</h3><span class="muted">could save you ${isTrip(a.hub) ? `on ${tripWhen(a.hub)}` : 'each year'}:</span></div>
