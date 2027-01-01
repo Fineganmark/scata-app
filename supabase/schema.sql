@@ -1000,6 +1000,17 @@ begin
   perform notify_hub(p_parent, 'invite', h.name || ' suggested you share ' || trip_word(h.id) || covers_word(g) || ' with ' || owner || '’s run. Accept or decline in My run.', h.id);
 end $$;
 
+-- The homes of the families in a run, for the driver's route: it collects each child on the way there and drops
+-- them home on the way back. Only the families in the run see them.
+create or replace function public.run_stops(p_group uuid)
+returns table (parent_id uuid, first_name text, home text, lat double precision, lng double precision, kids int)
+language sql stable security definer set search_path = public as $$
+  select c.parent_id, p.first_name, c.home, c.lat, c.lng, kids_of(c.parent_id)
+    from commute_groups g join commutes c on c.hub_id = g.hub_id join profiles p on p.id = c.parent_id
+   where g.id = p_group and in_group(p_group)
+     and (c.parent_id = g.owner_id or c.parent_id in (select m.parent_id from group_members m where m.group_id = p_group and m.status = 'accepted'))
+$$;
+
 -- Families who could fill a run's spare places: everyone at the school or team who travels the same way (or isn't
 -- travelling), is free for these trips and would fit, with how far they are from the run and how many minutes
 -- collecting them adds to the drive. Least extra driving first. First name, children and rough distance only.
