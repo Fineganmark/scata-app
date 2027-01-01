@@ -1020,6 +1020,8 @@ function JoinHub({ a }) {
     const t = setTimeout(() => rpc('hub_preview', { p_code: code }).then(r => setPv((r && r[0]) || false), () => setPv(false)), 250);
     return () => clearTimeout(t);
   }, [code]);
+  // A saved invite code that no longer matches anything (the team was closed, or it was mistyped) is forgotten, so the app stops opening here.
+  useEffect(() => { if (pv === false && initialCode && code.trim().toLowerCase() === initialCode.toLowerCase()) clearCode(); }, [pv]);
   const decline = () => { clearCode(); setCode(''); a.go((a.hubs || []).length ? 'profile' : 'start'); };
   const submit = async (e) => {
     e && e.preventDefault(); setErr(''); if (!code.trim() || a.busy) return;
