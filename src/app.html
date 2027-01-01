@@ -345,7 +345,16 @@ function footprint(band) {
 const GM_MODE = { walk: 'walking', bike: 'bicycling', car: 'driving', bus: 'transit' };
 const schoolPlace = (s) => `${s.school.eircode}, Ireland`;
 const schoolPoint = (s) => s.school.lat != null && s.school.lng != null ? { lat: Number(s.school.lat), lng: Number(s.school.lng) } : null;
-const gmDirections = (s, mode) => 'https://www.google.com/maps/dir/?api=1' + (s.commute.home ? '&origin=' + encodeURIComponent(s.commute.home + ', Ireland') : '') + '&destination=' + encodeURIComponent(schoolPlace(s)) + '&travelmode=' + GM_MODE[mode || s.commute.mode];
+const ll = (p) => `${Number(p.lat).toFixed(6)},${Number(p.lng).toFixed(6)}`;
+const gmDirections = (s, mode, route) => {
+  if (route && route.home && route.home.lat != null) {
+    const venue = schoolPoint(s) ? ll(schoolPoint(s)) : schoolPlace(s), home = ll(route.home);
+    const [o, d] = route.kind === 'pick' ? [venue, home] : [home, venue];
+    const stops = route.order || route.via;
+    return 'https://www.google.com/maps/dir/?api=1&origin=' + encodeURIComponent(o) + '&destination=' + encodeURIComponent(d) + (stops.length ? '&waypoints=' + encodeURIComponent(stops.map(ll).join('|')) : '') + '&travelmode=driving';
+  }
+  return 'https://www.google.com/maps/dir/?api=1' + (s.commute.home ? '&origin=' + encodeURIComponent(s.commute.home + ', Ireland') : '') + '&destination=' + encodeURIComponent(schoolPlace(s)) + '&travelmode=' + GM_MODE[mode || s.commute.mode];
+};
 const gmPlace = (s) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(schoolPlace(s));
 function MapLink({ href, children }) { return html`<a class="maplink" href=${href} target="_blank" rel="noopener">${I.pin}${children}</a>`; }
 const fmt = (n) => n.toLocaleString('en-IE');
@@ -506,21 +515,25 @@ function pointAlong(path, t) {
   return path[path.length - 1];
 }
 // Routes API (the Directions API is closed to new Google Cloud projects).
-async function computeRoute(gm, origin, destination, travel) {
+// Stops on the way (other families' homes) are put in the quickest order.
+async function computeRoute(gm, origin, destination, travel, via = []) {
   const { Route } = await gm.importLibrary('routes');
-  const { routes } = await Route.computeRoutes({ origin, destination, travelMode: GM_TRAVEL[travel], region: 'IE', fields: ['path', 'distanceMeters', 'durationMillis'] });
+  const { routes } = await Route.computeRoutes({ origin, destination, travelMode: GM_TRAVEL[travel], region: 'IE',
+    ...(via.length ? { intermediates: via.map(v => ({ location: { lat: v.lat, lng: v.lng } })), optimizeWaypointOrder: via.length > 1 } : {}),
+    fields: ['path', 'distanceMeters', 'durationMillis', ...(via.length > 1 ? ['optimizedIntermediateWaypointIndices'] : [])] });
   const r = routes && routes[0];
   if (!r || !r.path || !r.path.length) throw new Error('no route');
-  return { path: r.path.map(toLL), meters: r.distanceMeters || 0, mins: Math.round((r.durationMillis || 0) / 60000) };
+  const order = via.length > 1 && r.optimizedIntermediateWaypointIndices && r.optimizedIntermediateWaypointIndices.length === via.length ? r.optimizedIntermediateWaypointIndices : via.map((_, i) => i);
+  return { path: r.path.map(toLL), meters: r.distanceMeters || 0, mins: Math.round((r.durationMillis || 0) / 60000), stops: order.map(i => via[i]) };
 }
-function GoogleMap({ s, variant, mode, progress = 0, carPos, from, who, onInfo, onFail, label }) {
+function GoogleMap({ s, variant, mode, progress = 0, carPos, from, who, onInfo, onFail, label, route }) {
   const el = useRef(), map = useRef(), car = useRef(), path = useRef([]), extras = useRef([]);
   const travel = mode || s.commute.mode;
   const dest = schoolPoint(s) || schoolPlace(s);
   const origin = s.commute.lat != null && s.commute.lng != null ? { lat: Number(s.commute.lat), lng: Number(s.commute.lng) } : s.commute.home ? s.commute.home + ', Ireland' : '';
   const start = from ? { lat: from.lat, lng: from.lng } : origin;
   const startKey = from ? from.lat.toFixed(4) + ',' + from.lng.toFixed(4) : typeof origin === 'string' ? origin : origin.lat + ',' + origin.lng;
-  const destKey = typeof dest === 'string' ? dest : dest.lat + ',' + dest.lng;
+  const destKey = (typeof dest === 'string' ? dest : dest.lat + ',' + dest.lng) + (route ? '|' + route.key : '');
   const carAt = () => carPos ? { lat: carPos.lat, lng: carPos.lng } : pointAlong(path.current, progress);
   useEffect(() => {
     let dead = false;
@@ -546,14 +559,19 @@ function GoogleMap({ s, variant, mode, progress = 0, carPos, from, who, onInfo, 
         });
         return;
       }
-      computeRoute(gm, start, dest, travel).then(r => {
+      // A run's trip goes from the driver's home, collecting every family on the way (or back the other way home).
+      const home = route && route.home ? { lat: route.home.lat, lng: route.home.lng } : start;
+      const [o, d] = route && route.kind === 'pick' ? [dest, home] : [home, dest];
+      computeRoute(gm, from ? start : o, from ? dest : d, travel, route ? route.via : []).then(r => {
         if (dead) return;
         path.current = r.path;
         add(new gm.Polyline({ map: map.current, path: r.path, strokeColor: '#2c5cf0', strokeWeight: 5, strokeOpacity: .9 }));
-        if (!from) add(new gm.Marker({ map: map.current, position: r.path[0], title: 'Home', label: { text: 'H', color: '#fff', fontWeight: '700' } }));
-        add(new gm.Marker({ map: map.current, position: r.path[r.path.length - 1], title: s.school.name }));
+        const homeAt = route && route.kind === 'pick' ? r.path[r.path.length - 1] : r.path[0];
+        if (!from) add(new gm.Marker({ map: map.current, position: homeAt, title: route && route.home ? route.home.first_name + '’s home' : 'Home', label: { text: 'H', color: '#fff', fontWeight: '700' } }));
+        r.stops.forEach((v, i) => add(new gm.Marker({ map: map.current, position: { lat: v.lat, lng: v.lng }, title: v.first_name, label: { text: String(i + 1), color: '#fff', fontWeight: '700' } })));
+        add(new gm.Marker({ map: map.current, position: route && route.kind === 'pick' ? r.path[0] : r.path[r.path.length - 1], title: s.school.name }));
         const bounds = new gm.LatLngBounds(); r.path.forEach(p => bounds.extend(p)); map.current.fitBounds(bounds, 30);
-        onInfo && onInfo({ km: Math.round(r.meters / 100) / 10, mins: r.mins });
+        onInfo && onInfo({ km: Math.round(r.meters / 100) / 10, mins: r.mins, order: r.stops });
         if (variant === 'live') {
           car.current = add(new gm.Marker({ map: map.current, position: carAt(), title: who ? who + ' on the way' : 'On the way', ...(who ? { label: { text: who.trim().charAt(0).toUpperCase() || '?', color: '#fff', fontWeight: '800' } } : {}), icon: { path: gm.SymbolPath.CIRCLE, scale: 10, fillColor: '#ff5630', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 }, zIndex: 9 }));
         }
@@ -1552,7 +1570,7 @@ function Setup({ a }) {
         <div class="choice five">${[0, 1, 2, 3].map(k => html`<button class=${'seat' + (c.seats === k ? ' on' : '')} aria-pressed=${c.seats === k} aria-label=${k === 0 ? 'No other children' : k + (k === 1 ? ' other child' : ' other children')} onClick=${() => set('seats', k)}>${k}</button>`)}<select class=${'seat seat-more' + (c.seats >= 4 ? ' on' : '')} aria-label="4 or more other children" value=${c.seats >= 4 ? String(c.seats) : ''} onChange=${e => e.target.value && set('seats', Number(e.target.value))}><option value="">4+</option>${Array.from({ length: 97 }, (_, i) => i + 4).map(n => html`<option value=${String(n)}>${n}</option>`)}</select></div>
       </div>`}
       <div class="stack" style="gap:18px"><span class="center">${c.mode === 'none' ? 'Where do you live?' : 'Where do you leave from?'}</span>
-        <${AddressField} id="su-home" label="Home Eircode or address" value=${c.home || ''} onInput=${v => { set('home', v); setHomePos(null); }} onPick=${(v, p) => { set('home', v); setHomePos(p); }} hint="Only used to find families near you. Other families never see it." err=${tried && !c.home && 'Enter your Eircode or address'} />
+        <${AddressField} id="su-home" label="Home Eircode or address" value=${c.home || ''} onInput=${v => { set('home', v); setHomePos(null); }} onPick=${(v, p) => { set('home', v); setHomePos(p); }} hint="Used to find families near you. Only the families in your run see it, so the driver can collect your child." err=${tried && !c.home && 'Enter your Eircode or address'} />
       </div>
       ${tripDay !== null && c.mode !== 'none' ? html`<div class="stack" style="gap:10px"><span class="center">Which are you doing?</span>
         <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap">${['drop', 'pick', 'both'].map(k => { const on = k === 'both' ? doing('drop') && doing('pick') : doing(k) && !doing(k === 'drop' ? 'pick' : 'drop'); return html`<button type="button" class=${'btn sm' + (on ? '' : ' ghost')} aria-pressed=${on} onClick=${() => setC({ ...c, cant_drop: k === 'pick' ? [tripDay] : [], cant_pick: k === 'drop' ? [tripDay] : [] })}>${k === 'both' ? 'Both' : legName(a.hub, k)[0].toUpperCase() + legName(a.hub, k).slice(1)}</button>`; })}</div>
@@ -1987,6 +2005,9 @@ function NextTrip({ a }) {
   const [info, setInfo] = useState(null);
   const slot = useNextTrip(a);
   const k = a.kind;
+  // Every family's home in the run, so the trip collects (or drops off) each child on the way.
+  const [stops, setStops] = useState(null);
+  useEffect(() => { setStops(null); if (a.gid) rpc('run_stops', { p_group: a.gid }).then(setStops, () => setStops([])); }, [a.gid, JSON.stringify(a.people[a.gid] || [])]);
   if (slot === undefined) return html`<main class="screen"><${Hello} a=${a} /><p class="muted center">Loading…</p></main>`;
   if (!slot) return html`<main class="screen"><${Hello} a=${a} /><div class="card note"><h3>Nothing on the rota yet</h3><p style="margin:0">Once a family joins your run, your next ${isTrip(a.hub) ? 'trip there or home' : 'drop-off or pick-up'} shows here.</p></div><${Action} onClick=${() => a.go('manage')}>Build my run<//></main>`;
   const mine = slot.parent_id === a.uid;
@@ -1998,17 +2019,24 @@ function NextTrip({ a }) {
   const leg = legName(a.hub, slot.kind);
   const kids = (a.people[a.gid] || []).filter(p => p.status === 'accepted').reduce((s, p) => s + Number(p.kids || 0), 0);
   const ms = mapState(a);
+  const home = (stops || []).find(x => x.parent_id === slot.parent_id && x.lat != null);
+  const via = (stops || []).filter(x => x.parent_id !== slot.parent_id && x.lat != null && Number(x.kids) > 0);
+  const route = home ? { kind: slot.kind, home, via, order: info && info.order, key: slot.kind + home.parent_id + via.map(x => x.parent_id).join() } : null;
+  const order = (info && info.order) || via;
   return html`<main class="screen">
     <${Hello} a=${a} />
     <div class="card note">
       <h3>Next ${leg}</h3>
       <p style="margin:0">${mine ? html`You’re doing the <b>${leg}</b> ${when}. ${slot.kind === 'drop' ? 'Arrive' : 'Collect'} ${at} <b>${t}</b>.` : html`<b>${driver}</b> is doing the ${leg} ${when}: ${slot.kind === 'drop' ? 'arriving' : 'collecting'} ${at} <b>${t}</b>.`}</p>
     </div>
-    <${SmartMap} s=${ms} variant="trip" onInfo=${setInfo} />
-    <${MapLink} href=${gmDirections(ms)}>Get directions in Google Maps<//>
+    ${stops === null ? html`<div class="map gmap"></div>` : html`<${SmartMap} s=${ms} variant="trip" onInfo=${setInfo} route=${route} />`}
+    <${MapLink} href=${gmDirections(ms, null, route)}>Get directions in Google Maps<//>
     <div class="card">
+      ${route && order.length ? html`<div class="stack" style="gap:6px"><span class="muted">${slot.kind === 'drop' ? `From ${mine ? 'your' : driver + '’s'} home, collecting` : `From ${a.hub.name}, dropping home`}</span>
+        ${order.map((x, i) => html`<div class="row" style="gap:10px"><span class="mode on" style="width:26px;height:26px;font-size:13px;font-weight:700;cursor:default">${i + 1}</span><span class="grow"><b>${x.parent_id === a.uid ? 'You' : x.first_name}</b>${mine && x.home ? html`<span class="muted small"> · ${x.home}</span>` : ''}</span><span class="muted small">${plural(Number(x.kids), 'child', 'children')}</span></div>`)}
+        <span class="muted">${slot.kind === 'drop' ? `then on to ${a.hub.name}` : `then ${mine ? 'your' : driver + '’s'} home`}</span></div>` : ''}
       <div class="row between" style="display:flex"><span class="muted">Children travelling</span><b>${kids}</b></div>
-      ${info ? html`<div class="row between" style="display:flex"><span class="muted">Journey from your home</span><b>${info.km} km · about ${info.mins} min</b></div>` : ''}
+      ${info ? html`<div class="row between" style="display:flex"><span class="muted">${route && order.length ? 'Whole trip' : 'Journey from your home'}</span><b>${info.km} km · about ${info.mins} min</b></div>` : ''}
     </div>
     <${Action} onClick=${() => a.go(a.profile.plus ? 'live' : 'plus')}>${a.profile.plus ? 'Live tracking and chat' : 'Track it live with Scata Plus'}<//>
   </main>`;
