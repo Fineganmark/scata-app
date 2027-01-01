@@ -235,6 +235,8 @@ h3 { font-size: 17px; margin: 0; font-weight: 700; text-wrap: balance; }
 .who-card.three { grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .who-card.three button { padding: 14px 6px; font-size: 14px; }
 .who-card.three svg { width: 40px; height: 40px; }
+.who-card.compact button { padding: 10px 4px; font-size: 13px; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.who-card.compact svg { width: 26px; height: 26px; }
 .days { display: flex; gap: 4px; }
 .days button { flex: 1; min-width: 0; height: 40px; padding: 0; border-radius: 20px; border: 1.5px solid var(--line); background: var(--bg); font-weight: 700; color: var(--ink-2); }
 .days button.on { border-color: var(--green); background: var(--green-soft); color: var(--ink); }
@@ -679,7 +681,7 @@ const JOIN_POLICIES = {
 const policyOf = (h) => JOIN_POLICIES[(h && h.join_policy) || 'approval'] || JOIN_POLICIES.approval;
 function JoinPolicy({ value, onChange }) {
   return html`<div class="stack" style="gap:8px"><span>Who can join?</span>
-    <div class="who-card" style="grid-template-columns:repeat(3,1fr);gap:8px">${Object.entries(JOIN_POLICIES).map(([v, x]) => html`<button type="button" class=${value === v ? 'on' : ''} aria-pressed=${value === v} onClick=${() => onChange(v)}>${v === 'invite' ? I.mail : v === 'open' ? I.route : I.shield}${x.label}</button>`)}</div>
+    <div class="who-card three compact">${Object.entries(JOIN_POLICIES).map(([v, x]) => html`<button type="button" class=${value === v ? 'on' : ''} aria-pressed=${value === v} onClick=${() => onChange(v)}>${v === 'invite' ? I.mail : v === 'open' ? I.route : I.shield}${x.label}</button>`)}</div>
     <span class="small muted">${JOIN_POLICIES[value].hint}</span>
   </div>`;
 }
@@ -1084,7 +1086,7 @@ function NewHub({ a }) {
   return html`<main class="screen" style="padding-top:20px">
     <h2 class="title center">${kind === 'school' ? 'Set up a school' : single ? 'Let’s get set up' : 'Set up something else'}</h2>
     <form class="form" onSubmit=${submit} id="hub-form">
-      ${single ? html`<p class="small muted" style="margin:0">For one day, like a match, a blitz or a gala: the trip there and the trip home. Change the date afterwards to reuse it.</p>` : ''}
+      ${single ? html`<p class="small muted" style="margin:0">Set up your match run. If you want to use it again, just change the date.</p>` : ''}
       <${Field} id="hb-name" label=${kind === 'school' ? 'School name' : 'Name'} value=${f.name} onInput=${set('name')} hint=${'This is what other families see' + (kind === 'other' ? ', e.g. Swimming lessons' : single ? ', e.g. Crokes U12s away match in Navan' : '')} err=${tried && !f.name.trim() && 'Enter a name'} />
       <${AddressField} id="hb-addr" label=${k.address} value=${f.address} onInput=${v => { setF({ ...f, address: v }); setPos(null); }} onPick=${(v, p) => { setF({ ...f, address: v }); setPos(p); }} hint=${single ? 'Start typing the venue, then pick it from the list' : 'Start typing, then pick it from the list'} err=${tried && !addrOk && (kind === 'school' ? 'Enter a 7-character Eircode, e.g. D12 TR83' : 'Enter where families travel to')} />
       ${kind === 'school' ? html`<${Select} id="hb-size" label="Number of students" value=${f.size} onInput=${set('size')} options=${['0-100', '100-200', '200-400', '400-800', '800+']} />` : ''}
@@ -1097,7 +1099,6 @@ function NewHub({ a }) {
         <${TimeSelect} id="hb-close" label=${k.end} value=${f.close} onInput=${set('close')} />
       </div>
       <p class="small muted" style="margin:0">${k.gateHint} Every family uses these times.</p>
-      <${JoinPolicy} value=${f.join_policy} onChange=${set('join_policy')} />
       ${kind === 'school' ? '' : html`<label class="check" for="hb-commute"><input id="hb-commute" type="checkbox" checked=${f.commute} onChange=${e => setF({ ...f, commute: e.target.checked })} />I’ll be on the ${k.run} with my own children too</label><p class="small muted" style="margin:-6px 0 0">If this is ticked, you set up your own family in the next step.</p>`}
       <p class="small muted" style="margin:0">You’ll be the admin: you invite families, approve who joins and see who has joined.</p>
     </form>
@@ -1123,7 +1124,7 @@ function HubOverview({ a }) {
     </div>
     <${SmartMap} s=${ms} variant="place" label=${`Map of ${h.name}`} />
     ${tripPast(h) ? html`<div class="card note"><p style="margin:0">This date has passed. Set the next date to use it again.</p></div>` : ''}
-    ${h.role === 'admin' ? html`<div><button class="btn sm ghost" onClick=${() => { openHubEdit = true; a.go('hubProfile'); }}>${I.cal}Change details</button></div>` : ''}
+    ${h.role === 'admin' ? html`<button class="btn ghost" onClick=${() => { openHubEdit = true; a.go('hubProfile'); }}>${I.cal}Change details</button>` : ''}
     
     ${fp ? html`<div class="card flat row" style="display:flex"><span style="width:26px;flex:none">${I.info}</span><span>For a school of ${h.size} students, the school run each month is about:</span></div>
     <div class="card"><div class="stats">
@@ -1132,7 +1133,7 @@ function HubOverview({ a }) {
       <div>${I.jam}<span class="big" style="font-size:18px">${fmt(fp.kids)}</span><span class="lbl">children driven each day</span></div>
     </div>
     <p class="demo-note" style="margin:0">Estimates. 55% of primary pupils travel to school by car (<a href="https://www.cso.ie/en/releasesandpublications/ep/p-cpp7/censusofpopulation2022profile7-employmentoccupationsandcommuting/traveltoschoolcollegeandchildcare" target="_blank" rel="noopener">CSO, Census 2022</a>). Two car trips a day over 20 school days a month, about 3 km a trip at 0.17 kg CO₂ per km.</p></div>` : ''}
-    ${!a.commuting && h.kind !== 'school' ? html`<div class="card flat" style="gap:10px"><span>Travelling with your own children too? Add your family and you’ll be on the ${k.run} like everyone else.</span><div><button class="btn sm ghost" disabled=${a.busy} onClick=${async () => { await a.run(() => rpc('join_hub', { p_code: h.code }), 'Now set up your family'); await a.reload(); a.go('setup'); }}>${I.plus}Add my family</button></div></div>` : ''}
+    ${!a.commuting && h.kind !== 'school' ? html`<button class="btn ghost" disabled=${a.busy} onClick=${async () => { await a.run(() => rpc('join_hub', { p_code: h.code }), 'Now set up your family'); await a.reload(); a.go('setup'); }}>${I.plus}Add my family</button>` : ''}
     <${Action} onClick=${() => a.go('invite')}>Invite ${k.people}<//>
   </main>`;
 }
@@ -1145,7 +1146,9 @@ function InviteFamilies({ a }) {
   const [mailto, setMailto] = useState('');
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
-  const copy = () => navigator.clipboard.writeText(link).then(() => a.say('Link copied'), () => { const el = document.getElementById('invite-link'); const r = document.createRange(); r.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); a.say('Link selected. Copy it from here.'); });
+  const msg = `Join ${a.hub.name} on Scata, so we can share the ${k.run}. Tap here to join: ${link}`;
+  const setPolicy = async (v) => { if (v === a.hub.join_policy) return; await a.run(() => q(sb.from('hubs').update({ join_policy: v }).eq('id', a.hub.id)), 'Saved'); await a.reload(); };
+  const copy = () => navigator.clipboard.writeText(msg).then(() => a.say('Message copied'), () => { const el = document.getElementById('invite-msg'); const r = document.createRange(); r.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); a.say('Link selected. Copy it from here.'); });
   const add = async (e) => {
     e.preventDefault();
     const list = emails.split(/[\s,;]+/).filter(Boolean);
@@ -1176,10 +1179,17 @@ function InviteFamilies({ a }) {
   return html`<main class="screen">
     <div class="hello"><h1>Invite ${k.people}</h1><p>${a.hub.name}</p></div>
     <div class="card">
-      <h3>Share your invite link</h3>
-      <p class="muted" style="margin:0">Send this link by email, text or WhatsApp. It takes people straight to ${a.hub.name}, ready to join.</p>
-      <p class="small" style="margin:0">${a.hub.join_policy === 'invite' ? html`<b>This is invite only.</b> The link works only for the email addresses you invite below. Change this under Details, Edit details.` : a.hub.join_policy === 'open' ? html`Anyone who uses the link joins straight away. To check each family first, change “who can join” under Details, Edit details.` : html`Anyone who uses the link asks to join, and you approve them. People you invite by email below go straight in.`}</p>
-      <div class="copybox"><code id="invite-link">${link}</code><button class="btn green sm" onClick=${copy}>Copy</button></div>
+      <${JoinPolicy} value=${a.hub.join_policy || 'approval'} onChange=${setPolicy} />
+    </div>
+    <div class="card">
+      <h3>Send the invite</h3>
+      <p class="muted small" style="margin:0">Send it on WhatsApp or by text to families you know. This is the message they get:</p>
+      <div class="copybox" style="display:block"><p id="invite-msg" style="margin:0;white-space:pre-wrap">${msg}</p></div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+        <a class="btn green sm" style="text-decoration:none;display:grid;place-items:center" href=${`https://wa.me/?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">WhatsApp</a>
+        <a class="btn sm ghost" style="text-decoration:none;display:grid;place-items:center" href=${`sms:?&body=${encodeURIComponent(msg)}`}>Text</a>
+        <button class="btn sm ghost" onClick=${copy}>Copy</button>
+      </div>
     </div>
     <form class="card" onSubmit=${add}>
       <h3>Invite by email</h3>
@@ -1539,7 +1549,7 @@ function Setup({ a }) {
       </div>
       ${tripDay !== null && c.mode !== 'none' ? html`<div class="stack" style="gap:10px"><span class="center">Which are you doing?</span>
         <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap">${['drop', 'pick', 'both'].map(k => { const on = k === 'both' ? doing('drop') && doing('pick') : doing(k) && !doing(k === 'drop' ? 'pick' : 'drop'); return html`<button type="button" class=${'btn sm' + (on ? '' : ' ghost')} aria-pressed=${on} onClick=${() => setC({ ...c, cant_drop: k === 'pick' ? [tripDay] : [], cant_pick: k === 'drop' ? [tripDay] : [] })}>${k === 'both' ? 'Both' : legName(a.hub, k)[0].toUpperCase() + legName(a.hub, k).slice(1)}</button>`; })}</div>
-        <span class="small muted center">The rota only gives you the ones you’re doing.</span></div>` : ''}
+      </div>` : ''}
       ${isTrip(a.hub) ? '' : html`<div class="stack" style="gap:10px"><span class="center">Any drop-offs or pick-ups you can’t do?</span>
         <div class="cantgrid" style=${`grid-template-columns:auto repeat(${a.hub.days.length},1fr)`}>
           <span></span>${a.hub.days.map(d => html`<span class="small muted center">${DAYS[d].slice(0, 3)}</span>`)}
@@ -1715,9 +1725,6 @@ function FillSeats({ a, g, wide, setWide, showSugg = true }) {
         <button class="btn sm ghost" disabled=${a.busy} onClick=${() => invite(p, 'suggested')}>Invite</button>
       </div>`)}
       <${MatchNote} a=${a} mode=${g.mode} wide=${wide} setWide=${setWide} />
-      <details onToggle=${e => { if (e.target.open && !all) rpc('nearby_parents', { p_hub: a.hub.id }).then(setAll, () => setAll([])); }}><summary class="small" style="cursor:pointer;font-weight:700">Everyone at ${a.hub.name} who has signed up</summary>
-        <div class="stack" style="gap:8px;margin-top:10px">${all === null ? html`<span class="muted small">Loading…</span>` : !all.length ? html`<span class="muted small">No one else yet.</span>` : all.map(n => html`<div class="row" style="gap:10px"><${Avatar} name=${n.first_name} size="sm" /><div class="grow"><b>${n.first_name}</b><div class="small muted">${plural(Number(n.kids), 'child', 'children')}${n.km != null ? ` · ${n.km} km` : ''} · ${MODE_NAME[n.mode]}</div></div><button class="pill out" disabled=${a.busy} onClick=${() => invite(n, 'invite')}>Invite</button></div>`)}</div>
-      </details>
     </div>` : ''}
     <div class="card" style="gap:12px">
       <div><h3>Invite ${a.kind.mates}</h3><p class="muted small" style="margin:4px 0 0">Find a ${a.kind.mate} by name, or send a link to one who isn’t on Scata yet.</p></div>
@@ -1811,7 +1818,7 @@ function Manage({ a }) {
     ${solo ? html`<${FindCommute} a=${a} free=${LEGS(g.covers)} wide=${wide} setWide=${setWide} solo=${true} />` : ''}
     ${free.length && !needsOwn ? html`<${FindCommute} a=${a} free=${free} wide=${wide} setWide=${setWide} />` : ''}
     ${needsOwn ? html`<p class="muted center">Setting up your run…</p>` : ''}
-    ${canRota ? html`<div class="center stack" style="gap:4px"><h3>Sharing the ${a.kind.run}</h3><span class="muted">could save you ${isTrip(a.hub) ? `on ${tripWhen(a.hub)}` : 'each year'}:</span></div>
+    ${canRota && a.commute.mode !== 'none' ? html`<div class="center stack" style="gap:4px"><h3>Sharing the ${a.kind.run}</h3><span class="muted">could save you ${isTrip(a.hub) ? `on ${tripWhen(a.hub)}` : 'each year'}:</span></div>
     <div class="card"><${Stats} s=${sv} /></div>` : ''}
     <div class="row" style="gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn sm ghost" onClick=${() => a.go('setup')}>Change my details</button>${g && !g.mine ? html`<button class="btn sm ghost" disabled=${a.busy} onClick=${async () => { if (!confirm('Leave this run? Your slots from today on are removed, and the other families are told.')) return; await a.run(() => rpc('leave_group', { p_group: g.id }), 'You left the run'); await a.reload(); }}>Leave this run</button>` : ''}</div>
     ${canRota ? html`<${Action} onClick=${() => a.go('calendar')}>See the rota<//>` : g ? html`<${Action} disabled=${true}>Waiting for a family to join<//>` : ''}
