@@ -255,8 +255,9 @@ input[type=date] { min-width: 0; max-width: 100%; }
 .tag.amber { background: var(--amber-soft); }
 .tag.red { background: var(--red-soft); color: var(--red); }
 .seat-more { appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center; font-family: inherit; font-size: 18px; font-weight: 800; padding: 0; cursor: pointer; }
-.beta-tag { position: fixed; left: -34px; bottom: 18px; z-index: 40; transform: rotate(45deg); transform-origin: center; width: 130px; padding: 3px 0; text-align: center; background: var(--amber); color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .12em; box-shadow: 0 2px 6px rgba(0,0,0,.25); pointer-events: none; }
-@media print { .beta-tag { display: none; } }
+.logo { position: relative; }
+.logo .beta { position: absolute; left: -.9em; top: -.35em; transform: rotate(-18deg); background: var(--amber); color: #fff; font-family: var(--font-body); font-size: max(9px, .32em); font-weight: 800; letter-spacing: .1em; padding: 2px 5px; border-radius: 5px; line-height: 1.1; box-shadow: 0 1px 3px rgba(0,0,0,.2); pointer-events: none; }
+@media print { .logo .beta { display: none; } }
 .suggest { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
 .suggest button { display: flex; gap: 10px; align-items: center; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 10px 12px; font: inherit; }
 .suggest button:last-child { border-bottom: 0; }
@@ -267,7 +268,6 @@ input[type=date] { min-width: 0; max-width: 100%; }
 </style>
 
 <div id="app"></div>
-<div class="beta-tag" aria-hidden="true">BETA</div>
 
 <script src="https://unpkg.com/htm@3.1.1/preact/standalone.umd.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -361,7 +361,7 @@ const fmt = (n) => n.toLocaleString('en-IE');
 
 /* ---------- bits ---------- */
 function Logo({ size = 'sm', plus }) {
-  return html`<div class=${'logo ' + size} aria-label="Scata">${'SCATA'.split('').map(c => html`<span>${c}</span>`)}${plus ? html`<span class="plus-badge" aria-label="Plus">+</span>` : ''}</div>`;
+  return html`<div class=${'logo ' + size} aria-label="Scata">${'SCATA'.split('').map(c => html`<span>${c}</span>`)}<span class="beta" aria-hidden="true">BETA</span>${plus ? html`<span class="plus-badge" aria-label="Plus">+</span>` : ''}</div>`;
 }
 function Avatar({ name, size = '' }) {
   return html`<div class=${'avatar ' + size} style=${'background:' + colorFor(name)} aria-hidden="true">${initials(name)}</div>`;
@@ -724,7 +724,10 @@ function App() {
   const say = (msg) => { setToast(msg); clearTimeout(toastT.current); toastT.current = setTimeout(() => setToast(''), 3200); };
   const hist = useRef([]);
   const go = (r) => { if (r !== route) hist.current = [...hist.current.slice(-20), route]; setRoute(r); setDrawer(false); try { window.scrollTo(0, 0); } catch (e) {} };
-  const back = () => { const p = hist.current.pop(); if (p) { setRoute(p); try { window.scrollTo(0, 0); } catch (e) {} } };
+  const back = () => { let p = hist.current.pop();
+    // Straight after setting up, back means "let me change what I just entered", not a second set-up form.
+    if (p === 'newHub' && route === 'hubOverview') { openHubEdit = true; p = 'hubProfile'; }
+    if (p) { setRoute(p); try { window.scrollTo(0, 0); } catch (e) {} } };
   const uid = session && session.user.id;
   const [splash, setSplash] = useState(true);
   useEffect(() => { const t = setTimeout(() => setSplash(false), 2000); return () => clearTimeout(t); }, []);
@@ -972,7 +975,7 @@ function NewPassword({ a }) {
 }
 
 // Screens you reach from another one get a back arrow in the top bar, beside the menu.
-const BACK_ROUTES = ['joinHub', 'newHub', 'invite', 'hubProfile', 'reports', 'setup', 'calendar', 'trip', 'profile', 'commutes', 'newChild', 'notifications', 'plus', 'live', 'admin'];
+const BACK_ROUTES = ['hubOverview', 'joinHub', 'newHub', 'invite', 'hubProfile', 'reports', 'setup', 'calendar', 'trip', 'profile', 'commutes', 'newChild', 'notifications', 'plus', 'live', 'admin'];
 
 function BackBar({ a, to }) {
   return html`<div class="row"><button class="iconbtn" aria-label="Back" onClick=${() => a.go(to)}>${I.back}</button></div>`;
@@ -1133,7 +1136,7 @@ function HubOverview({ a }) {
     <div class="hello"><h1>Hi, ${a.profile.first_name}!</h1></div>
     ${Number(h.requests) ? html`<div class="card note" style="gap:10px"><span><b>${h.requests} ${h.requests == 1 ? 'family has' : 'families have'} asked to join.</b> They can’t see anything until you approve them.</span><div><button class="btn sm" onClick=${() => a.go('hubProfile')}>Review requests</button></div></div>` : ''}
     <div class="stack" style="gap:8px">
-      <div class="row"><span style="width:22px;color:var(--ink-2)">${k.icon()}</span><span><b>${h.name}</b> · ${k.label}</span></div>
+      <div class="row"><span style="width:22px;color:var(--ink-2)">${k.icon()}</span><span><b>${h.name}</b></span></div>
       <div class="row"><span style="width:22px;color:var(--ink-2)">${I.pin}</span><span>${h.address}</span></div>
       <div class="row"><span style="width:22px;color:var(--ink-2)">${I.cal}</span><span>${days} · ${k.start.toLowerCase()} ${hhmm(h.open_time)}, ${k.end.toLowerCase()} ${hhmm(h.close_time)}</span></div>
     </div>
@@ -1151,6 +1154,29 @@ function HubOverview({ a }) {
     ${!a.commuting && h.kind !== 'school' ? html`<button class="btn ghost" disabled=${a.busy} onClick=${async () => { await a.run(() => rpc('join_hub', { p_code: h.code }), 'Now set up your family'); await a.reload(); a.go('setup'); }}>${I.plus}Add my family</button>` : ''}
     <${Action} onClick=${() => a.go('invite')}>Invite ${k.people}<//>
   </main>`;
+}
+
+// Invite families you already know on Scata (from another school or team you share) by name.
+function InviteByName({ a }) {
+  const [q2, setQ] = useState('');
+  const [found, setFound] = useState(null);
+  const [sent, setSent] = useState({});
+  useEffect(() => {
+    if (q2.trim().length < 2) { setFound(null); return; }
+    const t = setTimeout(() => rpc('search_people_to_invite', { p_hub: a.hub.id, p_q: q2.trim() }).then(setFound, () => setFound([])), 250);
+    return () => clearTimeout(t);
+  }, [q2, a.hub.id]);
+  const invite = async (p) => { try { await a.run(() => rpc('invite_person_to_hub', { p_hub: a.hub.id, p_user: p.user_id }), `Invite sent to ${p.first_name}`); setSent({ ...sent, [p.user_id]: true }); } catch (e) {} };
+  return html`<div class="card" style="gap:12px">
+    <div><h3>Find families on Scata</h3><p class="muted small" style="margin:4px 0 0">Search by name for families you already share a school or team with.</p></div>
+    <div class="search" style="border:1px solid var(--line);border-radius:12px">${I.search}<input placeholder="Type a name…" aria-label="Search families to invite by name" value=${q2} onInput=${e => setQ(e.target.value)} /></div>
+    ${found && !found.length ? html`<p class="small muted" style="margin:0">No one you share a school or team with matches “${q2.trim()}”. Send them the invite above instead.</p>` : ''}
+    ${(found || []).map(p => html`<div class="person">
+      <${Avatar} name=${p.first_name + ' ' + p.last_name} />
+      <div class="grow"><b>${p.first_name} ${p.last_name}</b><div class="muted small">Also in ${p.via}</div></div>
+      ${p.invited || sent[p.user_id] ? html`<span class="status pending">Invited</span>` : html`<button class="btn sm ghost" disabled=${a.busy} onClick=${() => invite(p)}>Invite</button>`}
+    </div>`)}
+  </div>`;
 }
 
 // WhatsApp, Text and Email buttons for an invite message. Email gets a fuller version.
@@ -1215,6 +1241,7 @@ function InviteFamilies({ a }) {
       <div class="copybox" style="display:block"><p id="invite-msg" style="margin:0;white-space:pre-wrap">${msg}</p></div>
       <${ShareButtons} msg=${msg} subject=${`Join the ${a.hub.name} ${k.run} on Scata`} mailBody=${mailBody} />
     </div>
+    <${InviteByName} a=${a} />
     ${a.hub.join_policy === 'invite' ? html`<form class="card" onSubmit=${add}>
       <h3>Who’s invited</h3>
       <p class="muted" style="margin:0">${a.hub.name} is invite only, so only these email addresses can join. We’ll email each one the invite.</p>
@@ -1695,7 +1722,7 @@ function CommuteCard({ a, g }) {
   const recent = (p) => ['suggested', 'admin'].includes(p.source) && p.joined_at && Date.now() - new Date(p.joined_at) < 864e5;
   const state = (p) => {
     if (p.status === 'accepted') return p.is_owner ? html`<span class="small muted">Started it</span>` : html`<span class="status accepted">✓ In</span>`;
-    if (!p.group_ok && g.mine) return html`<span class="row" style="gap:6px"><button class="pill" disabled=${a.busy} onClick=${() => after(() => rpc('respond_request', { p_group: g.id, p_parent: p.parent_id, p_accept: true }), p.family_ok ? `${p.first_name} joined your run` : `We’ve asked ${p.first_name} too`)}>Approve</button><button class="pill danger" disabled=${a.busy} onClick=${() => after(() => rpc('respond_request', { p_group: g.id, p_parent: p.parent_id, p_accept: false }), 'Declined')}>Decline</button></span>`;
+    if (!p.group_ok && g.mine) return html`<span class="row" style="gap:6px"><button class="pill" disabled=${a.busy} onClick=${() => after(() => rpc('respond_request', { p_group: g.id, p_parent: p.parent_id, p_accept: true }), p.family_ok ? `${p.first_name} joined your run` : `We’ve asked ${p.first_name} too`)}>Accept</button><button class="pill danger" disabled=${a.busy} onClick=${() => after(() => rpc('respond_request', { p_group: g.id, p_parent: p.parent_id, p_accept: false }), 'Declined')}>Decline</button></span>`;
     return html`<span class="status pending">${p.group_ok ? 'Invited' : 'Waiting for ' + ownerOf(a, g.id).first_name}</span>`;
   };
   const why = (p) => p.status === 'accepted' ? '' : !p.group_ok ? (p.source === 'admin' ? ` · ${a.hub.name} suggested them` : p.source === 'friend' ? ' · came with your friend link' : ' · asked to join') : '';
@@ -2030,6 +2057,7 @@ function NextTrip({ a }) {
       <p style="margin:0">${mine ? html`You’re doing the <b>${leg}</b> ${when}. ${slot.kind === 'drop' ? 'Arrive' : 'Collect'} ${at} <b>${t}</b>.` : html`<b>${driver}</b> is doing the ${leg} ${when}: ${slot.kind === 'drop' ? 'arriving' : 'collecting'} ${at} <b>${t}</b>.`}</p>
     </div>
     ${stops === null ? html`<div class="map gmap"></div>` : html`<${SmartMap} s=${ms} variant="trip" onInfo=${setInfo} route=${route} />`}
+    ${stops !== null && !via.length && mine ? html`<p class="small muted center" style="margin:0">Just your own family so far. As families join your run, the route collects each of them on the way.</p>` : ''}
     <${MapLink} href=${gmDirections(ms, null, route)}>Get directions in Google Maps<//>
     <div class="card">
       ${route && order.length ? html`<div class="stack" style="gap:6px"><span class="muted">${slot.kind === 'drop' ? `From ${mine ? 'your' : driver + '’s'} home, collecting` : `From ${a.hub.name}, dropping home`}</span>
@@ -2213,7 +2241,7 @@ function Commutes({ a }) {
 
 function Notifications({ a }) {
   useEffect(() => { const t = setTimeout(async () => { if ((a.notifications || []).some(n => !n.read)) { try { await q(sb.from('notifications').update({ read: true }).eq('user_id', a.uid).eq('read', false)); a.reload(); } catch (e) {} } }, 1500); return () => clearTimeout(t); }, []);
-  const icon = { invite: I.mail, swap: I.cal, rota: I.cal, confirm: I.cal, chat: I.heart, school: I.school, join: I.user, joined: I.school, match: I.route };
+  const icon = { hubinvite: I.mail, invite: I.mail, swap: I.cal, rota: I.cal, confirm: I.cal, chat: I.heart, school: I.school, join: I.user, joined: I.school, match: I.route };
   const hubOf = (n) => n.hub_id && (a.hubs || []).find(h => h.id === n.hub_id);
   const openHub = async (n, to) => { if (!a.hub || a.hub.id !== n.hub_id) await a.switchHub(n.hub_id); a.go(to); };
   const [done, setDone] = useState({});
@@ -2236,6 +2264,7 @@ function Notifications({ a }) {
     <${SwapRequests} a=${a} onDone=${() => a.reload()} />
     <div class="stack" style="gap:4px">${list.map(n => html`<div class=${'notif' + (n.read ? '' : ' unread')}><span class="ico">${icon[n.kind] || I.bell}</span><div class="grow"><div role=${target(n) ? 'button' : null} tabindex=${target(n) ? 0 : null} style=${target(n) ? 'cursor:pointer' : ''} onClick=${() => openN(n)} onKeyDown=${e => { if (e.key === 'Enter') openN(n); }}><div>${n.body}</div><div class="small muted">${ago(n.created_at)}${target(n) ? ' · tap to open' : ''}</div></div>
       ${n.kind === 'confirm' && n.slot_id || (['rota', 'swap', 'confirm'].includes(n.kind) && toRota) ? html`<div class="row" style="gap:6px;margin-top:6px">${n.kind === 'confirm' && n.slot_id ? (done[n.id] ? html`<span class="status accepted small">Confirmed</span>` : html`<button class="pill" disabled=${a.busy} onClick=${() => confirmSlot(n)}>Confirm</button>`) : ''}${toRota ? html`<button class="pill out" onClick=${() => a.go('calendar')}>Open the rota</button>` : ''}</div>` : ''}
+      ${n.kind === 'hubinvite' && !hubOf(n) ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill" onClick=${async () => { let c; try { c = await rpc('invited_code', { p_hub: n.hub_id }); } catch (e) {} if (!c) { a.say('That invite is no longer open'); return; } initialCode = c; try { sessionStorage.setItem('scata-code', c); } catch (e) {} a.go('joinHub'); }}>See the invite</button></div>` : ''}
       ${n.kind === 'join' && hubOf(n) && hubOf(n).role === 'admin' ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill" onClick=${() => openHub(n, 'hubProfile')}>Review requests</button></div>` : ''}
       ${['invite', 'match'].includes(n.kind) && hubOf(n) && hubOf(n).commuting ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill out" onClick=${() => hubOf(n) ? openHub(n, 'manage') : a.go('manage')}>Open My run</button></div>` : ''}
       ${n.kind === 'joined' && hubOf(n) ? html`<div class="row" style="gap:6px;margin-top:6px"><button class="pill" onClick=${() => openHub(n, hubOf(n).commuting ? 'setup' : 'hubOverview')}>Set up my run</button></div>` : ''}
