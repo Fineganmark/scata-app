@@ -740,7 +740,7 @@ function App() {
   const go = (r) => { if (r !== route) hist.current = [...hist.current.slice(-20), route]; setRoute(r); setDrawer(false); try { window.scrollTo(0, 0); } catch (e) {} };
   const back = () => { let p = hist.current.pop();
     // Straight after setting up, back means "let me change what I just entered", not a second set-up form.
-    if (p === 'newHub' && route === 'hubOverview') { openHubEdit = true; p = 'hubProfile'; }
+    if (p === 'newHub' && (route === 'hubOverview' || route === 'setup')) { openHubEdit = true; p = 'hubProfile'; }
     if (p) { setRoute(p); try { window.scrollTo(0, 0); } catch (e) {} } };
   const uid = session && session.user.id;
   const [splash, setSplash] = useState(true);
