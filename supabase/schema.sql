@@ -847,6 +847,9 @@ begin
     perform complete_join(p_group, p_target);
     return 'added';
   end if;
+  -- One open ask between two families at a time: inviting them into my run replaces my request to join theirs.
+  delete from group_members x using commute_groups o
+   where x.group_id = o.id and o.hub_id = g.hub_id and o.owner_id = p_target and x.parent_id = auth.uid() and x.status = 'pending' and not x.group_ok;
   select * into me from profiles where id = auth.uid();
   insert into group_members (group_id, parent_id, status, group_ok, family_ok, source) values (p_group, p_target, 'pending', true, false, p_source)
     on conflict (group_id, parent_id) do update set status = 'pending', group_ok = true, family_ok = false, source = excluded.source, created_at = now();
@@ -905,7 +908,7 @@ begin
   -- They've already asked to join my run (or I've invited them) for the same trips: it's the same match from both
   -- sides, so they come into my run rather than leaving two requests crossing.
   select x.* into theirs from group_members x join commute_groups o on o.id = x.group_id
-   where o.hub_id = g.hub_id and o.owner_id = auth.uid() and x.parent_id = g.owner_id and x.status = 'pending'
+   where o.hub_id = g.hub_id and o.owner_id = auth.uid() and x.parent_id = g.owner_id and x.status = 'pending' and x.family_ok
      and legs_of(o.covers) && legs_of(g.covers) limit 1;
   if theirs.group_id is not null and legs_of((select covers from commute_groups where id = theirs.group_id)) <@ free_legs(g.hub_id, g.owner_id)
      and group_fit(theirs.group_id, g.owner_id) is null then
@@ -921,6 +924,9 @@ begin
     perform complete_join(p_group, auth.uid());
     return;
   end if;
+  -- One open ask between two families at a time: asking to join their run replaces my invite into mine.
+  delete from group_members x using commute_groups o
+   where x.group_id = o.id and o.hub_id = g.hub_id and o.owner_id = auth.uid() and x.parent_id = g.owner_id and x.status = 'pending' and not x.family_ok;
   select * into me from profiles where id = auth.uid();
   insert into group_members (group_id, parent_id, status, group_ok, family_ok, source) values (p_group, auth.uid(), 'pending', false, true, p_source)
     on conflict (group_id, parent_id) do update set family_ok = true;
@@ -999,6 +1005,48 @@ begin
   end if;
   perform notify_hub(p_parent, 'invite', h.name || ' suggested you share ' || trip_word(h.id) || covers_word(g) || ' with ' || owner || '’s run. Accept or decline in My run.', h.id);
 end $$;
+
+-- Admins invite families they already know on Scata by name: people who share another school or team with them.
+-- Nobody else can be found by name, so accounts can't be looked up by strangers.
+create or replace function public.search_people_to_invite(p_hub uuid, p_q text)
+returns table (user_id uuid, first_name text, last_name text, via text, invited boolean)
+language sql stable security definer set search_path = public as $$
+  select distinct on (p.id) p.id, p.first_name, p.last_name, oh.name,
+         exists (select 1 from hub_invites i join auth.users u on lower(u.email) = lower(i.email) where i.hub_id = p_hub and u.id = p.id)
+    from hub_members mine
+    join hub_members theirs on theirs.hub_id = mine.hub_id and theirs.user_id <> auth.uid() and theirs.status = 'active'
+    join hubs oh on oh.id = mine.hub_id
+    join profiles p on p.id = theirs.user_id
+   where mine.user_id = auth.uid() and mine.status = 'active' and mine.hub_id <> p_hub and can_manage_hub(p_hub)
+     and length(trim(coalesce(p_q, ''))) >= 2 and position(lower(trim(p_q)) in lower(p.first_name || ' ' || p.last_name)) > 0
+     and not exists (select 1 from hub_members x where x.hub_id = p_hub and x.user_id = p.id and x.status = 'active')
+   order by p.id
+   limit 20
+$$;
+
+-- Invite someone found by name: they go on the invite list (so they get straight in) and get a notification to join.
+create or replace function public.invite_person_to_hub(p_hub uuid, p_user uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare h hubs; me profiles; em text;
+begin
+  if not can_manage_hub(p_hub) then raise exception 'Only its admins can invite families'; end if;
+  if not exists (select 1 from search_people_to_invite(p_hub, (select first_name || ' ' || last_name from profiles where id = p_user)) x where x.user_id = p_user) then
+    raise exception 'You can only invite families you share a school or team with. Send the others the link.';
+  end if;
+  select * into h from hubs where id = p_hub;
+  select * into me from profiles where id = auth.uid();
+  select email into em from auth.users where id = p_user;
+  insert into hub_invites (hub_id, email) values (p_hub, lower(em)) on conflict (hub_id, email) do nothing;
+  insert into notifications (user_id, kind, body, hub_id)
+  values (p_user, 'hubinvite', 'You’ve been invited by ' || me.first_name || ' to join the ' || h.name || ' ' || case h.kind when 'school' then 'school run' when 'sport' then 'match run' else 'run' end || ' on Scata.', p_hub);
+end $$;
+
+-- The join code of a school or team I've been invited to, so the invite notification can open it.
+create or replace function public.invited_code(p_hub uuid)
+returns text language sql stable security definer set search_path = public as $$
+  select h.code from hubs h where h.id = p_hub
+     and exists (select 1 from hub_invites i join auth.users u on lower(u.email) = lower(i.email) where i.hub_id = p_hub and u.id = auth.uid())
+$$;
 
 -- The homes of the families in a run, for the driver's route: it collects each child on the way there and drops
 -- them home on the way back. Only the families in the run see them.
